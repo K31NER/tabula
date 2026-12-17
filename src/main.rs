@@ -17,6 +17,7 @@ mod ram;
 mod sistema;
 mod tabla;
 mod texto;
+mod tipos;
 
 /// Carpeta de datos de Tabula: `%APPDATA%\Tabula`.
 pub fn carpeta_datos() -> std::path::PathBuf {
