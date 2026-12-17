@@ -10,6 +10,7 @@ mod ajustes;
 mod csv_memoria;
 mod dialecto;
 mod estadisticas;
+mod expresion;
 mod filas;
 mod letras;
 mod partes;
