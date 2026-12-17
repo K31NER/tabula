@@ -14,11 +14,14 @@ pub struct EstadoComillas {
     pub filas: u64,
     /// El próximo byte que no sea salto de línea empieza una fila.
     pub en_inicio: bool,
+    /// Campos de la fila actual y el máximo visto (para saber cuántas columnas hay).
+    pub campos_fila: u32,
+    pub max_campos: u32,
 }
 
 impl Default for EstadoComillas {
     fn default() -> Self {
-        EstadoComillas { dentro: false, filas: 0, en_inicio: true }
+        EstadoComillas { dentro: false, filas: 0, en_inicio: true, campos_fila: 0, max_campos: 0 }
     }
 }
 
@@ -39,9 +42,14 @@ pub fn indexar(texto: &[u8], d: &Dialecto, cada: usize, desde: u64, en: &mut Vec
             }
             estado.filas += 1;
             nuevas += 1;
+            estado.campos_fila = 1;
+            estado.max_campos = estado.max_campos.max(1);
         }
         if b == q {
             estado.dentro = !estado.dentro;
+        } else if b == d.delimitador && !estado.dentro {
+            estado.campos_fila += 1;
+            estado.max_campos = estado.max_campos.max(estado.campos_fila);
         } else if (b == b'\n' || b == b'\r') && !estado.dentro {
             estado.en_inicio = true;
         }
@@ -171,6 +179,13 @@ mod pruebas {
     #[test]
     fn campo_vacio_al_final() {
         assert_eq!(filas_de("a,b,\n")[0], vec!["a", "b", ""]);
+    }
+
+    #[test]
+    fn cuenta_el_maximo_de_campos() {
+        let mut e = EstadoComillas::default();
+        indexar(b"a,b\n1,\"x,y\",3,4\n5\n", &d(), 1, 0, &mut Vec::new(), &mut e);
+        assert_eq!(e.max_campos, 4);
     }
 
     #[test]

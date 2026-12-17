@@ -11,6 +11,7 @@ mod csv_memoria;
 mod dialecto;
 mod filas;
 mod letras;
+mod partes;
 mod pincel;
 mod ram;
 mod sistema;
