@@ -7,10 +7,12 @@
 #![allow(dead_code)]
 
 mod ajustes;
+mod dialecto;
 mod letras;
 mod pincel;
 mod ram;
 mod sistema;
+mod texto;
 
 /// Carpeta de datos de Tabula: `%APPDATA%\Tabula`.
 pub fn carpeta_datos() -> std::path::PathBuf {
