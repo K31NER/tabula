@@ -8,6 +8,7 @@
 
 mod ajustes;
 mod consulta;
+mod copiar;
 mod csv_memoria;
 mod dialecto;
 mod estadisticas;
