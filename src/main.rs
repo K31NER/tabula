@@ -7,12 +7,14 @@
 #![allow(dead_code)]
 
 mod ajustes;
+mod csv_memoria;
 mod dialecto;
 mod filas;
 mod letras;
 mod pincel;
 mod ram;
 mod sistema;
+mod tabla;
 mod texto;
 
 /// Carpeta de datos de Tabula: `%APPDATA%\Tabula`.
