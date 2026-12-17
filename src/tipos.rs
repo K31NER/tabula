@@ -216,6 +216,45 @@ pub fn fecha_texto(dias: f64) -> String {
     }
 }
 
+/// Tipo y separador decimal de cada columna de una tabla, con una muestra de las primeras 1000 filas.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TiposColumna {
+    pub tipos: Vec<Tipo>,
+    pub seps: Vec<u8>,
+}
+
+impl TiposColumna {
+    pub const MUESTRA: u64 = 1000;
+
+    pub fn calcular(f: &mut dyn crate::tabla::Fuente) -> Self {
+        let filas = f.filas().unwrap_or(Self::MUESTRA).min(Self::MUESTRA);
+        let mut t = TiposColumna::default();
+        for c in 0..f.columnas() {
+            let vals: Vec<String> = (0..filas).map(|i| f.celda(i, c).into_owned()).collect();
+            let sep = separador_decimal(vals.iter().map(String::as_str));
+            t.tipos.push(detectar(vals.iter().map(String::as_str), sep));
+            t.seps.push(sep);
+        }
+        t
+    }
+
+    pub fn tipo(&self, col: usize) -> Tipo {
+        self.tipos.get(col).copied().unwrap_or(Tipo::Texto)
+    }
+
+    pub fn sep(&self, col: usize) -> u8 {
+        self.seps.get(col).copied().unwrap_or(b'.')
+    }
+
+    /// Valor numérico de una celda según el tipo de su columna (fechas en días), si lo tiene.
+    pub fn valor_numerico(&self, col: usize, v: &str) -> Option<f64> {
+        match self.tipo(col) {
+            Tipo::Fecha => fecha(v),
+            _ => numero(v, self.sep(col)),
+        }
+    }
+}
+
 fn bisiesto(y: i64) -> bool {
     (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
 }

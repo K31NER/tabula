@@ -7,6 +7,7 @@
 #![allow(dead_code)]
 
 mod ajustes;
+mod consulta;
 mod csv_memoria;
 mod dialecto;
 mod estadisticas;
