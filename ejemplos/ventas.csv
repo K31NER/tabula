@@ -1,0 +1,201 @@
+fecha,ciudad,producto,monto_cop,cantidad,activo,vendedor,notas
+2026-01-03,Medellín,Panela orgánica,259.000,10,false,Jorge Díaz,
+2026-01-03,Medellín,Miel de abejas,396.000,33,false,Ana Gómez,
+2026-01-04,Bogotá,Panela orgánica,192.000,6,true,Jorge Díaz,"Descuento ""temporada"" aplicado"
+2026-01-04,Bogotá,Arepas congeladas,1.184.000,37,true,Jorge Díaz,"Descuento ""temporada"" aplicado"
+2026-01-05,Medellín,Queso campesino,492.100,19,true,Luis Pérez,Pago a crédito
+2026-01-05,Bucaramanga,Panela orgánica,1.216.000,38,true,Ana Gómez,"Cliente nuevo, revisar dirección"
+2026-01-05,Pereira,Aguacate Hass,480.000,40,false,Jorge Díaz,
+2026-01-07,Cali,Arepas congeladas,444.000,24,true,Jorge Díaz,"Cliente nuevo, revisar dirección"
+2026-01-08,Manizales,Queso campesino,880.600,34,true,Ana Gómez,Devolución parcial: 2 unidades
+2026-01-08,Bucaramanga,Cacao 70%,854.700,33,false,,Pago a crédito
+2026-01-08,Bucaramanga,Aguacate Hass,160.000,5,true,,Devolución parcial: 2 unidades
+2026-01-10,Manizales,Panela orgánica,22.500,5,true,Marta Ríos,"Entrega urgente, llamar antes"
+2026-01-12,Bucaramanga,Café de origen,186.200,19,false,Marta Ríos,"Descuento ""temporada"" aplicado"
+2026-01-13,Bogotá,Arepas congeladas,180.000,40,false,Luis Pérez,
+2026-01-14,Medellín,Cacao 70%,673.400,26,false,,
+2026-01-15,Pereira,Aguacate Hass,233.100,9,true,,"Entrega urgente, llamar antes"
+2026-01-16,Cali,Arepas congeladas,45.000,10,true,Luis Pérez,Pago a crédito
+2026-01-16,Cartagena,Queso campesino,1.024.000,32,true,Luis Pérez,Pago a crédito
+2026-01-18,Cali,Café de origen,647.500,35,false,Jorge Díaz,Devolución parcial: 2 unidades
+2026-01-20,Medellín,Bocadillo veleño,673.400,26,true,,"Descuento ""temporada"" aplicado"
+2026-01-20,Manizales,Cacao 70%,58.500,13,true,Marta Ríos,"Cliente nuevo, revisar dirección"
+2026-01-20,Medellín,Aguacate Hass,31.500,7,true,Ana Gómez,Pago a crédito
+2026-01-20,Cali,Queso campesino,448.000,14,false,Jorge Díaz,"Descuento ""temporada"" aplicado"
+2026-01-21,Manizales,Bocadillo veleño,139.500,31,false,,
+2026-01-22,Bucaramanga,Queso campesino,72.000,6,false,Luis Pérez,
+2026-01-22,Cali,Café de origen,448.000,14,true,Marta Ríos,Devolución parcial: 2 unidades
+2026-01-22,Cali,Aguacate Hass,544.000,17,true,Jorge Díaz,Devolución parcial: 2 unidades
+2026-01-23,Barranquilla,Miel de abejas,480.000,15,true,Luis Pérez,"Cliente nuevo, revisar dirección"
+2026-01-24,Bogotá,Café de origen,880.600,34,false,,Devolución parcial: 2 unidades
+2026-01-25,Manizales,Aguacate Hass,127.400,13,false,Ana Gómez,Devolución parcial: 2 unidades
+2026-01-26,Barranquilla,Aguacate Hass,84.000,7,true,,
+2026-01-26,Medellín,Panela orgánica,303.800,31,false,Luis Pérez,Devolución parcial: 2 unidades
+2026-01-28,Medellín,Miel de abejas,310.800,12,false,,Devolución parcial: 2 unidades
+2026-01-28,Bogotá,Cacao 70%,132.000,11,true,,Pago a crédito
+2026-01-29,Bucaramanga,Cacao 70%,1.280.000,40,true,Jorge Díaz,
+2026-01-30,Cali,Miel de abejas,9.000,2,true,Luis Pérez,
+2026-01-30,Barranquilla,Aguacate Hass,204.000,17,false,Jorge Díaz,"Entrega urgente, llamar antes"
+2026-02-01,Manizales,Miel de abejas,40.500,9,true,Luis Pérez,Devolución parcial: 2 unidades
+2026-02-02,Manizales,Cacao 70%,1.088.000,34,true,Ana Gómez,
+2026-02-03,Medellín,Café de origen,144.000,12,false,Jorge Díaz,
+2026-02-05,Barranquilla,Arepas congeladas,224.000,7,false,Ana Gómez,
+2026-02-05,Medellín,Bocadillo veleño,854.700,33,false,Jorge Díaz,
+2026-02-06,Barranquilla,Queso campesino,466.200,18,true,Luis Pérez,
+2026-02-08,Pereira,Bocadillo veleño,233.100,9,false,Ana Gómez,
+2026-02-09,Cartagena,Panela orgánica,126.000,28,true,Marta Ríos,"Cliente nuevo, revisar dirección"
+2026-02-10,Barranquilla,Panela orgánica,204.000,17,false,,
+2026-02-11,Pereira,Aguacate Hass,180.000,15,false,Luis Pérez,"Descuento ""temporada"" aplicado"
+2026-02-12,Bogotá,Aguacate Hass,94.500,21,true,,Devolución parcial: 2 unidades
+2026-02-14,Cartagena,Panela orgánica,51.800,2,true,Luis Pérez,Devolución parcial: 2 unidades
+2026-02-14,Bogotá,Cacao 70%,111.000,6,false,Luis Pérez,"Entrega urgente, llamar antes"
+2026-02-16,Manizales,Aguacate Hass,440.300,17,true,Marta Ríos,Pago a crédito
+2026-02-16,Cartagena,Café de origen,310.800,12,true,Ana Gómez,
+2026-02-17,Medellín,Queso campesino,192.000,6,true,,"Cliente nuevo, revisar dirección"
+2026-02-17,Cartagena,Cacao 70%,704.000,22,true,Jorge Díaz,"Descuento ""temporada"" aplicado"
+2026-02-18,Bogotá,Cacao 70%,96.000,8,true,Marta Ríos,"Entrega urgente, llamar antes"
+2026-02-19,Manizales,Cacao 70%,408.000,34,false,Marta Ríos,"Entrega urgente, llamar antes"
+2026-02-19,Bogotá,Arepas congeladas,76.500,17,true,,
+2026-02-20,Manizales,Miel de abejas,130.500,29,true,Marta Ríos,"Descuento ""temporada"" aplicado"
+2026-02-21,Cali,Miel de abejas,277.500,15,false,Ana Gómez,"Cliente nuevo, revisar dirección"
+2026-02-22,Pereira,Cacao 70%,4.500,1,true,Ana Gómez,"Entrega urgente, llamar antes"
+2026-02-24,Barranquilla,Queso campesino,323.400,33,true,,"Entrega urgente, llamar antes"
+2026-02-25,Bogotá,Queso campesino,203.500,11,false,Marta Ríos,
+2026-02-26,Barranquilla,Aguacate Hass,72.000,16,true,Ana Gómez,"Entrega urgente, llamar antes"
+2026-02-27,Cartagena,Arepas congeladas,112.500,25,true,Jorge Díaz,
+2026-02-27,Cali,Miel de abejas,111.000,6,true,Ana Gómez,
+2026-03-01,Barranquilla,Panela orgánica,37.000,2,true,Jorge Díaz,"Entrega urgente, llamar antes"
+2026-03-02,Manizales,Cacao 70%,1.010.100,39,false,Jorge Díaz,Devolución parcial: 2 unidades
+2026-03-03,Cali,Café de origen,29.400,3,true,Jorge Díaz,"Descuento ""temporada"" aplicado"
+2026-03-04,Cali,Aguacate Hass,27.000,6,true,,
+2026-03-06,Barranquilla,Bocadillo veleño,162.000,36,false,Ana Gómez,
+2026-03-08,Medellín,Bocadillo veleño,49.000,5,false,Ana Gómez,
+2026-03-09,Barranquilla,Bocadillo veleño,156.800,16,false,,"Cliente nuevo, revisar dirección"
+2026-03-09,Bogotá,Arepas congeladas,303.800,31,true,Jorge Díaz,"Entrega urgente, llamar antes"
+2026-03-10,Cali,Café de origen,407.000,22,false,Ana Gómez,"Entrega urgente, llamar antes"
+2026-03-12,Barranquilla,Bocadillo veleño,176.400,18,false,Jorge Díaz,
+2026-03-13,Medellín,Arepas congeladas,777.000,30,false,Ana Gómez,
+2026-03-15,Medellín,Bocadillo veleño,37.000,2,false,,
+2026-03-16,Cali,Queso campesino,63.000,14,false,Luis Pérez,
+2026-03-17,Barranquilla,Bocadillo veleño,78.400,8,false,,Devolución parcial: 2 unidades
+2026-03-17,Manizales,Miel de abejas,49.500,11,false,Luis Pérez,
+2026-03-19,Medellín,Aguacate Hass,595.700,23,true,Marta Ríos,Devolución parcial: 2 unidades
+2026-03-20,Bogotá,Queso campesino,117.000,26,false,Marta Ríos,"Cliente nuevo, revisar dirección"
+2026-03-20,Bucaramanga,Miel de abejas,673.400,26,false,Ana Gómez,
+2026-03-21,Cali,Arepas congeladas,31.500,7,false,,"Entrega urgente, llamar antes"
+2026-03-22,Bogotá,Miel de abejas,240.500,13,true,Jorge Díaz,"Descuento ""temporada"" aplicado"
+2026-03-23,Manizales,Cacao 70%,27.000,6,true,Marta Ríos,"Descuento ""temporada"" aplicado"
+2026-03-25,Cali,Bocadillo veleño,128.000,4,false,Marta Ríos,Pago a crédito
+2026-03-26,Pereira,Arepas congeladas,370.000,20,false,,"Entrega urgente, llamar antes"
+2026-03-28,Medellín,Arepas congeladas,96.000,8,true,,Pago a crédito
+2026-03-29,Pereira,Cacao 70%,536.500,29,true,Luis Pérez,
+2026-03-30,Medellín,Aguacate Hass,72.000,6,true,Marta Ríos,Devolución parcial: 2 unidades
+2026-03-31,Pereira,Miel de abejas,444.000,37,false,Jorge Díaz,
+2026-04-01,Bogotá,Bocadillo veleño,462.500,25,false,Jorge Díaz,Devolución parcial: 2 unidades
+2026-04-02,Medellín,Queso campesino,88.200,9,true,,"Cliente nuevo, revisar dirección"
+2026-04-04,Bogotá,Cacao 70%,751.100,29,true,,"Entrega urgente, llamar antes"
+2026-04-06,Medellín,Miel de abejas,984.200,38,true,,
+2026-04-08,Cali,Cacao 70%,72.000,16,true,Ana Gómez,"Cliente nuevo, revisar dirección"
+2026-04-10,Bogotá,Cacao 70%,192.000,6,true,Jorge Díaz,
+2026-04-10,Pereira,Panela orgánica,240.000,20,true,Ana Gómez,"Entrega urgente, llamar antes"
+2026-04-11,Pereira,Queso campesino,1.088.000,34,true,Jorge Díaz,"Cliente nuevo, revisar dirección"
+2026-04-11,Manizales,Queso campesino,32.000,1,false,Luis Pérez,"Entrega urgente, llamar antes"
+2026-04-13,Bogotá,Miel de abejas,408.000,34,true,Marta Ríos,"Cliente nuevo, revisar dirección"
+2026-04-13,Pereira,Panela orgánica,24.000,2,false,Luis Pérez,
+2026-04-15,Bogotá,Aguacate Hass,288.000,24,true,,
+2026-04-16,Cartagena,Panela orgánica,312.000,26,true,,
+2026-04-17,Manizales,Arepas congeladas,240.000,20,false,Marta Ríos,"Cliente nuevo, revisar dirección"
+2026-04-17,Barranquilla,Bocadillo veleño,1.036.000,40,false,Ana Gómez,Pago a crédito
+2026-04-18,Bogotá,Cacao 70%,117.000,26,false,Ana Gómez,"Cliente nuevo, revisar dirección"
+2026-04-18,Bucaramanga,Panela orgánica,310.800,12,true,Luis Pérez,
+2026-04-19,Bogotá,Queso campesino,156.000,13,true,,
+2026-04-20,Medellín,Café de origen,569.800,22,true,Marta Ríos,Pago a crédito
+2026-04-20,Barranquilla,Miel de abejas,595.700,23,false,Marta Ríos,
+2026-04-22,Barranquilla,Aguacate Hass,27.000,6,true,,
+2026-04-23,Bogotá,Miel de abejas,388.500,21,true,,
+2026-04-23,Medellín,Café de origen,112.500,25,false,Luis Pérez,
+2026-04-23,Cartagena,Aguacate Hass,721.500,39,true,Ana Gómez,Devolución parcial: 2 unidades
+2026-04-24,Bogotá,Panela orgánica,388.500,21,true,Luis Pérez,"Entrega urgente, llamar antes"
+2026-04-24,Pereira,Queso campesino,303.800,31,false,,
+2026-04-25,Cartagena,Cacao 70%,384.000,32,true,Luis Pérez,
+2026-04-26,Medellín,Arepas congeladas,543.900,21,false,Luis Pérez,Devolución parcial: 2 unidades
+2026-04-27,Manizales,Aguacate Hass,121.500,27,true,,
+2026-04-27,Barranquilla,Panela orgánica,92.500,5,false,,
+2026-04-29,Pereira,Bocadillo veleño,144.000,12,true,Luis Pérez,Pago a crédito
+2026-04-29,Cartagena,Aguacate Hass,351.500,19,false,Marta Ríos,"Entrega urgente, llamar antes"
+2026-04-30,Barranquilla,Arepas congeladas,348.000,29,true,Marta Ríos,Pago a crédito
+2026-05-01,Cartagena,Arepas congeladas,94.500,21,true,Jorge Díaz,"Descuento ""temporada"" aplicado"
+2026-05-02,Bogotá,Panela orgánica,68.600,7,true,,
+2026-05-03,Cartagena,Arepas congeladas,536.500,29,true,Ana Gómez,
+2026-05-04,Medellín,Aguacate Hass,1.248.000,39,true,Luis Pérez,"Cliente nuevo, revisar dirección"
+2026-05-06,Medellín,Aguacate Hass,721.500,39,true,Ana Gómez,
+2026-05-07,Barranquilla,Queso campesino,264.000,22,true,Jorge Díaz,
+2026-05-08,Bucaramanga,Cacao 70%,18.500,1,true,Marta Ríos,"Descuento ""temporada"" aplicado"
+2026-05-08,Manizales,Panela orgánica,63.000,14,false,Ana Gómez,
+2026-05-10,Cali,Miel de abejas,432.000,36,true,Marta Ríos,
+2026-05-12,Pereira,Café de origen,186.200,19,false,Jorge Díaz,"Entrega urgente, llamar antes"
+2026-05-13,Bucaramanga,Arepas congeladas,699.300,27,false,,
+2026-05-14,Pereira,Panela orgánica,25.900,1,true,,Pago a crédito
+2026-05-15,Bogotá,Café de origen,360.000,30,true,Luis Pérez,Pago a crédito
+2026-05-17,Cali,Cacao 70%,192.000,6,false,Marta Ríos,Devolución parcial: 2 unidades
+2026-05-18,Medellín,Miel de abejas,408.000,34,false,Luis Pérez,
+2026-05-19,Bucaramanga,Café de origen,40.500,9,true,,
+2026-05-19,Barranquilla,Miel de abejas,392.000,40,true,Luis Pérez,Pago a crédito
+2026-05-21,Bogotá,Miel de abejas,384.000,12,true,Luis Pérez,"Cliente nuevo, revisar dirección"
+2026-05-23,Barranquilla,Arepas congeladas,103.500,23,true,Jorge Díaz,Pago a crédito
+2026-05-23,Manizales,Queso campesino,94.500,21,true,,"Descuento ""temporada"" aplicado"
+2026-05-24,Pereira,Aguacate Hass,456.000,38,false,Jorge Díaz,"Descuento ""temporada"" aplicado"
+2026-05-26,Manizales,Bocadillo veleño,54.000,12,true,,
+2026-05-28,Medellín,Panela orgánica,310.800,12,true,Marta Ríos,"Descuento ""temporada"" aplicado"
+2026-05-30,Bogotá,Café de origen,108.000,24,true,Luis Pérez,
+2026-05-30,Bogotá,Miel de abejas,205.800,21,true,Luis Pérez,
+2026-05-30,Barranquilla,Cacao 70%,160.000,5,false,Marta Ríos,
+2026-05-31,Cartagena,Cacao 70%,67.500,15,false,Jorge Díaz,Devolución parcial: 2 unidades
+2026-06-01,Manizales,Arepas congeladas,360.000,30,true,Marta Ríos,"Entrega urgente, llamar antes"
+2026-06-02,Barranquilla,Cacao 70%,388.500,21,false,Luis Pérez,
+2026-06-03,Cartagena,Panela orgánica,543.900,21,true,Ana Gómez,Pago a crédito
+2026-06-04,Cartagena,Miel de abejas,928.000,29,true,Marta Ríos,
+2026-06-05,Bucaramanga,Aguacate Hass,462.500,25,true,,Pago a crédito
+2026-06-06,Cartagena,Queso campesino,384.000,12,false,Jorge Díaz,
+2026-06-07,Barranquilla,Cacao 70%,9.800,1,false,Jorge Díaz,
+2026-06-09,Bogotá,Cacao 70%,864.000,27,false,Luis Pérez,Devolución parcial: 2 unidades
+2026-06-09,Bucaramanga,Queso campesino,9.000,2,true,Jorge Díaz,
+2026-06-10,Cartagena,Cacao 70%,420.000,35,true,Marta Ríos,"Descuento ""temporada"" aplicado"
+2026-06-12,Barranquilla,Cacao 70%,132.000,11,false,Ana Gómez,
+2026-06-12,Pereira,Queso campesino,98.000,10,true,Ana Gómez,"Entrega urgente, llamar antes"
+2026-06-13,Manizales,Arepas congeladas,382.200,39,true,Ana Gómez,
+2026-06-13,Pereira,Cacao 70%,128.000,4,true,Luis Pérez,
+2026-06-13,Cali,Miel de abejas,31.500,7,true,Jorge Díaz,"Cliente nuevo, revisar dirección"
+2026-06-15,Medellín,Queso campesino,480.000,40,true,Ana Gómez,"Entrega urgente, llamar antes"
+2026-06-17,Pereira,Bocadillo veleño,157.500,35,true,,"Descuento ""temporada"" aplicado"
+2026-06-18,Barranquilla,Café de origen,67.500,15,true,Marta Ríos,"Entrega urgente, llamar antes"
+2026-06-19,Cartagena,Queso campesino,74.000,4,true,Luis Pérez,"Descuento ""temporada"" aplicado"
+2026-06-19,Cartagena,Arepas congeladas,148.500,33,true,Luis Pérez,Pago a crédito
+2026-06-20,Bucaramanga,Arepas congeladas,252.000,21,false,Jorge Díaz,"Descuento ""temporada"" aplicado"
+2026-06-22,Bogotá,Miel de abejas,992.000,31,true,Luis Pérez,
+2026-06-23,Cali,Cacao 70%,362.600,14,true,Ana Gómez,
+2026-06-23,Bucaramanga,Cacao 70%,224.000,7,true,Ana Gómez,Pago a crédito
+2026-06-23,Medellín,Café de origen,36.000,3,true,Jorge Díaz,
+2026-06-24,Pereira,Panela orgánica,416.000,13,true,Luis Pérez,
+2026-06-25,Medellín,Queso campesino,36.000,8,false,Ana Gómez,
+2026-06-26,Cartagena,Aguacate Hass,68.600,7,false,,"Cliente nuevo, revisar dirección"
+2026-06-27,Cartagena,Café de origen,37.000,2,true,Marta Ríos,"Entrega urgente, llamar antes"
+2026-06-28,Cartagena,Café de origen,1.248.000,39,false,Ana Gómez,
+2026-06-30,Manizales,Café de origen,153.000,34,true,Jorge Díaz,Devolución parcial: 2 unidades
+2026-07-01,Cali,Miel de abejas,192.000,6,true,Jorge Díaz,"Entrega urgente, llamar antes"
+2026-07-02,Bucaramanga,Bocadillo veleño,85.500,19,true,,
+2026-07-03,Cartagena,Cacao 70%,1.024.000,32,false,Luis Pérez,Devolución parcial: 2 unidades
+2026-07-04,Medellín,Bocadillo veleño,384.000,32,true,Jorge Díaz,
+2026-07-04,Pereira,Miel de abejas,388.500,21,true,Ana Gómez,
+2026-07-06,Cartagena,Queso campesino,37.000,2,false,Jorge Díaz,"Cliente nuevo, revisar dirección"
+2026-07-07,Manizales,Cacao 70%,245.000,25,true,Jorge Díaz,"Cliente nuevo, revisar dirección"
+2026-07-07,Cali,Bocadillo veleño,736.000,23,true,Jorge Díaz,Devolución parcial: 2 unidades
+2026-07-08,Cartagena,Arepas congeladas,284.900,11,true,Marta Ríos,
+2026-07-10,Cartagena,Queso campesino,512.000,16,true,Jorge Díaz,"Cliente nuevo, revisar dirección"
+2026-07-11,Bucaramanga,Cacao 70%,120.000,10,true,Marta Ríos,Devolución parcial: 2 unidades
+2026-07-12,Cali,Panela orgánica,166.600,17,true,,
+2026-07-13,Pereira,Queso campesino,185.000,10,true,Ana Gómez,"Entrega urgente, llamar antes"
+2026-07-13,Manizales,Café de origen,216.000,18,true,,"Descuento ""temporada"" aplicado"
+2026-07-15,Manizales,Café de origen,480.000,15,true,Marta Ríos,"Entrega urgente, llamar antes"
+2026-07-17,Pereira,Miel de abejas,9.800,1,true,Jorge Díaz,"Cliente nuevo, revisar dirección"
+2026-07-18,Manizales,Miel de abejas,117.600,12,false,Marta Ríos,
