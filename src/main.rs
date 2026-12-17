@@ -6,8 +6,10 @@
 
 #![allow(dead_code)]
 
+mod ajustes;
 mod letras;
 mod pincel;
+mod ram;
 mod sistema;
 
 /// Carpeta de datos de Tabula: `%APPDATA%\Tabula`.
