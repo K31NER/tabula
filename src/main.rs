@@ -14,6 +14,7 @@ mod dialecto;
 mod estadisticas;
 mod expresion;
 mod filas;
+mod guardar;
 mod letras;
 mod partes;
 mod pincel;

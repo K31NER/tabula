@@ -35,6 +35,15 @@ pub fn codificar(s: &str, c: Codificacion) -> Vec<u8> {
     }
 }
 
+/// ¿El texto se puede escribir en esa codificación sin perder caracteres? (ANSI no tiene emojis ni otros
+/// alfabetos.)
+pub fn cabe(s: &str, c: Codificacion) -> bool {
+    match c {
+        Codificacion::Windows1252 => !encoding_rs::WINDOWS_1252.encode(s).2,
+        _ => true,
+    }
+}
+
 /// Bytes del archivo entero para guardar, con el BOM de la codificación si lo lleva.
 pub fn desde_utf8(s: &str, c: Codificacion) -> Vec<u8> {
     let mut v = bom(c).to_vec();
@@ -77,6 +86,14 @@ mod pruebas {
             be.extend(u.to_be_bytes());
         }
         assert_eq!(desde_utf8(&a_utf8(&be, Codificacion::Utf16Be), Codificacion::Utf16Be), be);
+    }
+
+    #[test]
+    fn que_cabe_en_ansi() {
+        assert!(cabe("Peña €", Codificacion::Windows1252));
+        assert!(!cabe("hola 😀", Codificacion::Windows1252));
+        assert!(!cabe("日本", Codificacion::Windows1252));
+        assert!(cabe("😀", Codificacion::Utf8));
     }
 
     #[test]
