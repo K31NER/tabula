@@ -8,6 +8,7 @@
 
 mod ajustes;
 mod dialecto;
+mod filas;
 mod letras;
 mod pincel;
 mod ram;
