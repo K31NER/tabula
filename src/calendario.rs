@@ -36,12 +36,13 @@ impl Calendario {
     fn mover(&mut self, paso: i32) {
         match self.vista {
             VistaCal::Dias => {
-                let m = self.anio * 12 + self.mes as i32 - 1 + paso;
+                // Entre enero del año 1 y diciembre de 9999.
+                let m = (self.anio * 12 + self.mes as i32 - 1 + paso).clamp(12, 9999 * 12 + 11);
                 self.anio = m.div_euclid(12);
                 self.mes = m.rem_euclid(12) as u32 + 1;
             }
-            VistaCal::Meses => self.anio += paso,
-            VistaCal::Anios => self.anio += 12 * paso,
+            VistaCal::Meses => self.anio = (self.anio + paso).clamp(1, 9999),
+            VistaCal::Anios => self.anio = (self.anio + 12 * paso).clamp(1, 9999),
         }
     }
     pub fn elegir_mes(&mut self, m: u32) {
@@ -49,7 +50,7 @@ impl Calendario {
         self.vista = VistaCal::Dias;
     }
     pub fn elegir_anio(&mut self, a: i32) {
-        self.anio = a;
+        self.anio = a.clamp(1, 9999);
         self.vista = VistaCal::Meses;
     }
     /// Primer año de la cuadrícula de 12 años.
@@ -131,6 +132,16 @@ mod pruebas {
         assert_eq!(c.primer_anio_de_rejilla(), 2028);
         c.elegir_anio(2030);
         assert_eq!((c.anio, c.vista), (2030, VistaCal::Meses));
+        // Los años quedan entre 1 y 9999 (fechas que se pueden escribir).
+        let mut f = Calendario::nuevo((9999, 12, 1), (2026, 12, 17));
+        f.siguiente();
+        assert_eq!((f.anio, f.mes), (9999, 12));
+        f.vista = VistaCal::Anios;
+        f.siguiente();
+        assert_eq!(f.anio, 9999);
+        let mut g = Calendario::nuevo((1, 1, 1), (2026, 12, 17));
+        g.anterior();
+        assert_eq!((g.anio, g.mes), (1, 1));
     }
 
     #[test]

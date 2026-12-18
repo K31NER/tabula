@@ -1386,6 +1386,23 @@ impl App {
         self.ejecutar_consulta();
     }
 
+    /// Vuelve a leer el CSV con el mismo formato (delimitador, encabezado y codificación elegidos), conservando la
+    /// consulta, el candado y los anchos de columna (después de agregar o quitar una fila).
+    pub fn releer_igual(&mut self) {
+        let Some(d) = self.doc.as_ref() else { return };
+        let (consulta, bloqueado, anchos, scroll_x) = (d.consulta.clone(), d.bloqueado, d.geo.anchos.clone(), d.geo.scroll.0);
+        self.releer_con(|_| {});
+        if let Some(d) = self.doc.as_mut() {
+            d.consulta = consulta;
+            d.bloqueado = bloqueado;
+            if d.geo.anchos.len() == anchos.len() {
+                d.geo.anchos = anchos;
+                d.geo.scroll.0 = scroll_x;
+            }
+        }
+        self.ejecutar_consulta();
+    }
+
     /// Cambia el delimitador o la codificación y vuelve a leer con eso.
     fn releer_con(&mut self, cambiar: impl FnOnce(&mut Dialecto)) {
         if self.doc.as_ref().is_some_and(|d| d.ediciones.pendientes()) {
@@ -2018,6 +2035,23 @@ impl App {
     }
 
     /// Confirma la celda que se edita y mueve el cursor (`df`, `dc`).
+    /// La celda, búsqueda o filtro que se estaba escribiendo se confirma (al ir a otra parte).
+    pub fn soltar_entrada(&mut self) {
+        match self.foco {
+            Foco::Celda { .. } => self.confirmar_celda(0, 0),
+            Foco::Buscar => {
+                self.aplicar_busqueda();
+                self.foco = Foco::Tabla;
+            }
+            Foco::IrA => self.foco = Foco::Tabla,
+            Foco::Expresion => {
+                self.aplicar_expresion();
+                self.foco = Foco::Tabla;
+            }
+            _ => {}
+        }
+    }
+
     pub fn confirmar_celda(&mut self, df: i64, dc: i64) {
         let Foco::Celda { fila, col } = self.foco else { return };
         self.foco = Foco::Tabla;
@@ -2110,10 +2144,13 @@ impl App {
             return true;
         }
         if ctrl && vk == 0x4E /* N */ {
+            self.soltar_entrada();
             self.alternar_agregar();
             return true;
         }
-        if vk == VK_ESCAPE && self.foco == Foco::Tabla && self.agregar.is_some() {
+        // Esc en la tabla cierra primero el filtro de columna y la búsqueda; después, el formulario.
+        let sin_otro = self.doc.as_ref().is_none_or(|d| d.filtro.is_none()) && !self.buscar_visible;
+        if vk == VK_ESCAPE && self.foco == Foco::Tabla && self.agregar.is_some() && sin_otro {
             self.cerrar_agregar();
             return true;
         }
@@ -2629,28 +2666,19 @@ impl App {
             self.aceptar_sugerencia(i);
             return;
         }
-        if !matches!(z, Some(Zona::Buscar | Zona::Expresion | Zona::FiltroContiene | Zona::FiltroMin | Zona::FiltroMax | Zona::Agregar(_))) {
-            if self.foco == Foco::Agregar {
-                self.guardar_entrada_agregar();
-                self.foco = Foco::Tabla;
-                self.entrada = Entrada::default();
-            }
-            if let Some(m) = self.agregar.as_mut() {
-                m.calendario = None;
-            }
-            match self.foco {
-                Foco::Celda { .. } => self.confirmar_celda(0, 0),
-                Foco::Buscar => {
-                    self.aplicar_busqueda();
+        if !matches!(z, Some(Zona::Buscar | Zona::Expresion | Zona::FiltroContiene | Zona::FiltroMin | Zona::FiltroMax)) {
+            let en_formulario = matches!(z, Some(Zona::Agregar(_)));
+            if !en_formulario {
+                if self.foco == Foco::Agregar {
+                    self.guardar_entrada_agregar();
                     self.foco = Foco::Tabla;
+                    self.entrada = Entrada::default();
                 }
-                Foco::IrA => self.foco = Foco::Tabla,
-                Foco::Expresion => {
-                    self.aplicar_expresion();
-                    self.foco = Foco::Tabla;
+                if let Some(m) = self.agregar.as_mut() {
+                    m.calendario = None;
                 }
-                _ => {}
             }
+            self.soltar_entrada();
         }
         let (ini, n) = self.pagina_actual();
         let mayus = self.mayus();

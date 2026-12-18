@@ -2,7 +2,6 @@
 
 use crate::agregar::{self, Agregada};
 use crate::calendario::{self, Calendario, VistaCal, DIAS, MESES, MESES_CORTOS};
-use crate::consulta::Visibles;
 use crate::formulario::{self, Campo};
 use crate::letras::{Fam, Recorte};
 use crate::pincel;
@@ -41,7 +40,8 @@ pub struct ModoAgregar {
     pub campos: Vec<Campo>,
     pub activo: usize,
     pub calendario: Option<Calendario>,
-    pub sug_sel: usize,
+    /// Sugerencia marcada con ↑ ↓ (ninguna al empezar: Tab e Intro no cambian lo escrito sin elegir).
+    pub sug_sel: Option<usize>,
     /// Esc ocultó las sugerencias (vuelven al escribir).
     pub sin_sug: bool,
     /// Error de la fila entera (al confirmar o deshacer).
@@ -98,7 +98,7 @@ impl App {
             campos,
             activo: 0,
             calendario: None,
-            sug_sel: 0,
+            sug_sel: None,
             sin_sug: false,
             error: None,
             ultima: None,
@@ -145,7 +145,7 @@ impl App {
                     c.valor = texto;
                 }
             }
-            m.sug_sel = 0;
+            m.sug_sel = None;
             m.sin_sug = false;
             m.error = None;
         }
@@ -159,7 +159,7 @@ impl App {
             m.calendario = None;
         }
         m.activo = i;
-        m.sug_sel = 0;
+        m.sug_sel = None;
         m.sin_sug = false;
         m.asegurar = true;
         let valor = m.campos[i].valor.clone();
@@ -249,22 +249,33 @@ impl App {
             return true;
         }
         if calendario {
-            return false;
+            // Tab cierra el calendario y sigue al campo siguiente.
+            if vk != VK_TAB {
+                return false;
+            }
+            if let Some(m) = self.agregar.as_mut() {
+                m.calendario = None;
+            }
         }
         let sug = self.sugerencias_agregar();
         if !sug.is_empty() {
             let k = sug.len();
-            let sel = self.agregar.as_ref().map(|m| m.sug_sel).unwrap_or(0);
-            match vk {
-                VK_DOWN | VK_UP => {
+            let sel = self.agregar.as_ref().and_then(|m| m.sug_sel);
+            match (vk, sel) {
+                (VK_DOWN | VK_UP, _) => {
                     if let Some(m) = self.agregar.as_mut() {
-                        m.sug_sel = if vk == VK_DOWN { (sel + 1) % k } else { (sel + k - 1) % k };
+                        m.sug_sel = Some(match (vk, sel) {
+                            (VK_DOWN, None) => 0,
+                            (_, None) => k - 1,
+                            (VK_DOWN, Some(s)) => (s + 1) % k,
+                            (_, Some(s)) => (s + k - 1) % k,
+                        });
                     }
                     self.repintar();
                     return true;
                 }
-                VK_TAB | VK_RETURN if !mayus => {
-                    self.aceptar_sug_agregar(sel);
+                (VK_TAB | VK_RETURN, Some(s)) if !mayus => {
+                    self.aceptar_sug_agregar(s);
                     return true;
                 }
                 _ => {}
@@ -338,12 +349,13 @@ impl App {
         match agregar::agregar_fila(&ruta, &valores, &dialecto) {
             Err(e) => self.error_agregar(format!("No se pudo agregar la fila: {e}")),
             Ok(a) => {
-                self.recargar();
-                let a_la_vista = self.doc.as_ref().is_some_and(|d| matches!(d.visibles, Visibles::Todas) && matches!(d.datos, Datos::Memoria(_)));
+                self.releer_igual();
+                // Con orden, filtro o búsqueda la fila puede estar en otro lugar u oculta: solo se avisa.
+                let a_la_vista = self.doc.as_ref().is_some_and(|d| d.consulta.vacia() && matches!(d.datos, Datos::Memoria(_)));
                 match numero {
                     Some(n) if a_la_vista => self.ir_a(&n.to_string()),
-                    Some(n) => self.avisar(format!("Fila {n} agregada")),
-                    None => self.avisar("Fila agregada al final".into()),
+                    Some(n) => self.avisar(format!("Fila {n} agregada al final del archivo")),
+                    None => self.avisar("Fila agregada al final del archivo".into()),
                 }
                 if let Some(m) = self.agregar.as_mut() {
                     for c in m.campos.iter_mut() {
@@ -371,12 +383,19 @@ impl App {
     }
 
     pub fn deshacer_agregada(&mut self) {
+        // Lo editado en la tabla se guarda antes; si eso reescribió el archivo, deshacer se rechaza (cambió).
+        if self.doc.as_ref().is_some_and(|d| d.ediciones.pendientes()) {
+            if let Some(msg) = self.guardar() {
+                self.error_agregar(msg);
+                return;
+            }
+        }
         let Some(m) = self.agregar.as_mut() else { return };
         let Some((a, n)) = m.ultima.take() else { return };
         let ruta = m.ruta.clone();
         match agregar::deshacer(&ruta, &a) {
             Ok(()) => {
-                self.recargar();
+                self.releer_igual();
                 self.avisar(match n {
                     Some(n) => format!("Se quitó la fila {n}"),
                     None => "Se quitó la última fila agregada".into(),
@@ -551,7 +570,7 @@ impl App {
                         pi.boton("fecha", bx, by, 30.0 * e, caja_h, Zona::Agregar(ZonaAgregar::AbrirCalendario(i)), sobre == Some(Zona::Agregar(ZonaAgregar::AbrirCalendario(i))), abierto, if abierto { t.acento } else { t.suave });
                     }
                     if es_activo {
-                        caja_activa = Some((x, by + caja_h, ancho_campo));
+                        caja_activa = Some((x, by, by + caja_h, ancho_campo));
                     }
                 }
                 if let Some(er) = errores[i] {
@@ -610,7 +629,7 @@ impl App {
             pi.texto("Tab pasa de campo · Esc sale", r.x + pad, my, 22.0 * e, chico, 400, Fam::Sans, t.tenue, ancho, todo_r);
         }
         // Sugerencias bajo el campo activo.
-        if let (Some((x, yb, w)), false) = (caja_activa, sugerencias.is_empty()) {
+        if let (Some((x, _, yb, w)), false) = (caja_activa, sugerencias.is_empty()) {
             let fila = 26.0 * e;
             let h = fila * sugerencias.len() as f32 + 8.0 * e;
             let y0 = yb + 4.0 * e;
@@ -619,22 +638,33 @@ impl App {
             pi.zona(x, y0, w, h, Zona::Agregar(ZonaAgregar::Fondo));
             for (k, s) in sugerencias.iter().enumerate() {
                 let fy = y0 + 4.0 * e + k as f32 * fila;
-                let marcada = k == sug_sel.min(sugerencias.len() - 1);
+                let marcada = sug_sel == Some(k);
                 if marcada || sobre == Some(Zona::Agregar(ZonaAgregar::Sug(k))) {
                     pi.rect(x + 4.0 * e, fy, w - 8.0 * e, fila, 5.0 * e, if marcada { t.acento_suave } else { t.hover });
                 }
                 pi.texto(s, x + 12.0 * e, fy, fila, tam, 400, Fam::Sans, t.texto, w - 60.0 * e, todo_r);
                 if marcada {
-                    pi.texto_der("Tab", x + w - 12.0 * e, fy, fila, (10.5 * e).round(), 400, Fam::Sans, t.tenue, 0.0, todo_r);
+                    pi.texto_der("Intro", x + w - 12.0 * e, fy, fila, (10.5 * e).round(), 400, Fam::Sans, t.tenue, 0.0, todo_r);
                 }
                 pi.zona(x, fy, w, fila, Zona::Agregar(ZonaAgregar::Sug(k)));
             }
         }
         // Calendario bajo el campo fecha activo.
-        if let (Some(cal), Some((x, yb, _))) = (calendario, caja_activa) {
-            pintar_calendario(&mut pi, &cal, x, yb + 4.0 * e, ancho, sobre, todo_r);
+        if let (Some(cal), Some((x, ya, yb, _))) = (calendario, caja_activa) {
+            // Abajo del campo si cabe antes del pie; si no, arriba.
+            let h = alto_calendario(&cal, e);
+            let y = if yb + 4.0 * e + h <= py || ya - 4.0 * e - h < r.y { yb + 4.0 * e } else { ya - 4.0 * e - h };
+            pintar_calendario(&mut pi, &cal, x, y, ancho, sobre, todo_r);
         }
     }
+}
+
+fn alto_calendario(cal: &Calendario, e: f32) -> f32 {
+    let cuerpo = match cal.vista {
+        VistaCal::Dias => calendario::semanas(cal.anio, cal.mes).len() as f32 * 32.0 * e + 24.0 * e,
+        VistaCal::Meses | VistaCal::Anios => 4.0 * 40.0 * e,
+    };
+    40.0 * e + cuerpo + 44.0 * e
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -645,11 +675,7 @@ fn pintar_calendario(pi: &mut crate::pintar::Pincel<'_>, cal: &Calendario, x: f3
     let chico = (11.0 * e).round();
     let cab = 40.0 * e;
     let pad = 8.0 * e;
-    let filas_cuerpo = match cal.vista {
-        VistaCal::Dias => calendario::semanas(cal.anio, cal.mes).len() as f32 * 32.0 * e + 24.0 * e,
-        VistaCal::Meses | VistaCal::Anios => 4.0 * 40.0 * e,
-    };
-    let h = cab + filas_cuerpo + 44.0 * e;
+    let h = alto_calendario(cal, e);
     pi.rect(x - 1.0, y + 2.0 * e, w + 2.0, h, 9.0 * e, con_alfa([0, 0, 0, 255], if t.oscuro { 110 } else { 40 }));
     pi.rect(x, y, w, h, 8.0 * e, t.sup2);
     pi.borde(x, y, w, h, 8.0 * e, e, t.borde);

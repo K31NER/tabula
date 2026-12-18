@@ -153,21 +153,35 @@ pub fn validar(c: &Campo) -> Result<(), &'static str> {
         return Ok(());
     }
     match c.tipo {
-        Tipo::Entero => if entero_escrito(v) { Ok(()) } else { Err("Debe ser un número entero") },
-        Tipo::Decimal => tipos::numero(v, c.sep).map(|_| ()).ok_or("Debe ser un número"),
+        Tipo::Entero => if numero_escrito(v, c.sep, true) { Ok(()) } else { Err("Debe ser un número entero") },
+        Tipo::Decimal => if numero_escrito(v, c.sep, false) { Ok(()) } else { Err("Debe ser un número") },
         Tipo::Fecha => tipos::fecha(v).map(|_| ()).ok_or("Fecha no válida"),
         _ => Ok(()),
     }
 }
 
-/// Un entero con signo opcional y, si los tiene, separadores de miles (`.` o `,`) en grupos de a tres. En una
-/// columna de enteros no se sabe si `3,5` es decimal o miles: se rechaza.
-fn entero_escrito(v: &str) -> bool {
-    let v = v.strip_prefix(['-', '+']).unwrap_or(v).trim();
-    let Some(sep) = v.chars().find(|c| matches!(c, '.' | ',')) else { return !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) };
-    let grupos: Vec<&str> = v.split(sep).collect();
+/// Un número como Tabula lo va a leer en esa columna: signo y `$`/`%` opcionales, `sep` como separador decimal y el
+/// otro carácter (`.` o `,`) solo separando miles en grupos de a tres. Así `1.500` en una columna con decimal `.`
+/// no pasa (se leería como 1,5).
+fn numero_escrito(v: &str, sep: u8, entero: bool) -> bool {
+    let decimal = sep as char;
+    let miles = if sep == b',' { '.' } else { ',' };
+    let t = v.trim();
+    let t = t.strip_prefix(['-', '+']).unwrap_or(t).trim();
+    let t = t.strip_prefix('$').unwrap_or(t).trim();
+    let t = t.strip_suffix('%').unwrap_or(t).trim();
     let digitos = |g: &str| !g.is_empty() && g.bytes().all(|b| b.is_ascii_digit());
-    grupos.iter().all(|g| digitos(g)) && grupos[0].len() <= 3 && grupos[1..].iter().all(|g| g.len() == 3)
+    let (parte_entera, fraccion) = match t.split_once(decimal) {
+        Some((a, b)) => (a, Some(b)),
+        None => (t, None),
+    };
+    if let Some(f) = fraccion {
+        if entero || !digitos(f) {
+            return false;
+        }
+    }
+    let grupos: Vec<&str> = parte_entera.split(miles).collect();
+    grupos.iter().all(|g| digitos(g)) && (grupos.len() == 1 || (grupos[0].len() <= 3 && grupos[1..].iter().all(|g| g.len() == 3)))
 }
 
 /// Los valores listos para escribir, o el primer campo con error y su mensaje.
@@ -223,11 +237,34 @@ mod pruebas {
         assert_eq!(validar(&e), Ok(()));
         e.valor = "".into();
         assert_eq!(validar(&e), Ok(()));
-        // Columna de enteros: la coma o el punto solo valen separando miles de a tres.
-        let mut e2 = uno(Tipo::Entero, b'.', &["10", "33"]);
-        for (v, ok) in [("3,5", false), ("1.18", false), ("1,184,000", true), ("1.184.000", true), ("-4", true), ("12", true), ("1,2345", false)] {
-            e2.valor = v.into();
-            assert_eq!(validar(&e2).is_ok(), ok, "{v}");
+        // Solo se acepta lo que Tabula después lee como ese mismo número: el separador de miles es el contrario al
+        // decimal de la columna y va en grupos de a tres.
+        let casos: &[(Tipo, u8, &str, bool)] = &[
+            (Tipo::Entero, b'.', "3,5", false),
+            (Tipo::Entero, b'.', "1.500", false),
+            (Tipo::Entero, b'.', "1.184.000", false),
+            (Tipo::Entero, b'.', "1,500", true),
+            (Tipo::Entero, b'.', "1,184,000", true),
+            (Tipo::Entero, b'.', "1,2345", false),
+            (Tipo::Entero, b'.', "-4", true),
+            (Tipo::Entero, b',', "1.184.000", true),
+            (Tipo::Entero, b',', "1,500", false),
+            (Tipo::Decimal, b'.', "1,5", false),
+            (Tipo::Decimal, b'.', "1,500.25", true),
+            (Tipo::Decimal, b'.', "$1,500", true),
+            (Tipo::Decimal, b',', "1.184,5", true),
+            (Tipo::Decimal, b',', "1,5", true),
+            (Tipo::Decimal, b',', "1.5", false),
+        ];
+        for &(tipo, sep, v, ok) in casos {
+            let mut c = uno(tipo, sep, &["1"]);
+            c.sep = sep;
+            c.valor = v.into();
+            assert_eq!(validar(&c).is_ok(), ok, "{tipo:?} sep {} «{v}»", sep as char);
+            // Y lo aceptado se lee como número con ese separador.
+            if ok {
+                assert!(tipos::numero(v, sep).is_some(), "{v}");
+            }
         }
         let mut d = uno(Tipo::Decimal, b'.', &["1.5"]);
         d.valor = "abc".into();

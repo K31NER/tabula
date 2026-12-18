@@ -19,6 +19,11 @@ pub struct Agregada {
 pub fn linea(valores: &[String], d: &Dialecto) -> String {
     let sep = (d.delimitador as char).to_string();
     let mut l = valores.iter().map(|v| citar(v, d, false)).collect::<Vec<_>>().join(&sep);
+    if l.is_empty() {
+        // Una línea en blanco no cuenta como fila: el valor vacío va entre comillas.
+        let q = d.comillas as char;
+        l = format!("{q}{q}");
+    }
     l.push_str(d.fin_linea.texto());
     l
 }
@@ -59,10 +64,13 @@ pub fn agregar_fila(ruta: &Path, valores: &[String], d: &Dialecto) -> io::Result
         }
         texto::codificar(&texto_fila, c)
     };
-    // Una sola escritura al final: si falla, el archivo queda como estaba o con la fila entera.
-    f.seek(SeekFrom::End(0))?;
-    f.write_all(&bytes)?;
-    f.sync_all()?;
+    // Si algo falla a la mitad (disco lleno), se recorta al largo de antes: nunca queda media fila ni, al
+    // reintentar, una fila repetida.
+    let escrito = f.seek(SeekFrom::End(0)).and_then(|_| f.write_all(&bytes)).and_then(|_| f.sync_all());
+    if let Err(e) = escrito {
+        let _ = f.set_len(largo_antes);
+        return Err(e);
+    }
     let m = f.metadata()?;
     Ok(Agregada { largo_antes, largo_despues: m.len(), fecha: m.modified().ok() })
 }
@@ -100,6 +108,8 @@ mod pruebas {
         assert_eq!(linea(&v(&["Cali", "a,b", "dijo \"hola\"", "dos\nlíneas"]), &d), "Cali,\"a,b\",\"dijo \"\"hola\"\"\",\"dos\nlíneas\"\n");
         let pc = Dialecto { delimitador: b';', ..Dialecto::default() };
         assert_eq!(linea(&v(&["a,b", "x;y"]), &pc), "a,b;\"x;y\"\n");
+        // Una sola columna vacía sería una línea en blanco (que no cuenta como fila): va entre comillas.
+        assert_eq!(linea(&v(&[""]), &d), "\"\"\n");
     }
 
     #[test]
