@@ -59,6 +59,7 @@ pub enum Zona {
     Ajustes,
     BuscarIcono,
     Buscar,
+    BuscarLimpiar,
     Panel,
     PanelCerrar,
     Celdas,
@@ -96,6 +97,8 @@ pub enum Zona {
     Reciente(usize),
     /// Una sugerencia de la barra de filtro.
     Sugerencia(usize),
+    Pestana(usize),
+    CerrarPestana(usize),
     Vacio,
 }
 
@@ -203,6 +206,8 @@ impl Datos {
 }
 
 pub struct Doc {
+    /// Identifica la tabla (los avisos del índice dicen de cuál son).
+    pub id: u64,
     pub ruta: PathBuf,
     pub datos: Datos,
     pub tipos: TiposColumna,
@@ -285,7 +290,9 @@ pub enum Orden {
     Titulo(String),
     Copiar { texto: String, filas: u64 },
     /// Pregunta antes de abrir un Excel o Parquet más grande que el límite (fuera del préstamo de la `App`).
-    ConfirmarAbrir { ruta: PathBuf, pregunta: String },
+    ConfirmarAbrir { ruta: PathBuf, pregunta: String, pestana: bool },
+    /// Una ruta que mandó otro proceso de Tabula (modo pestañas): se abre aquí y la ventana pasa al frente.
+    AbrirAqui(PathBuf),
 }
 
 pub struct App {
@@ -322,6 +329,12 @@ pub struct App {
     /// Sugerencia marcada en la barra de filtro, y dónde está el campo (para dibujar la lista debajo).
     pub sug_sel: usize,
     pub caja_expresion: Option<Rect>,
+    /// Pestañas que no están a la vista y el lugar de la activa en la fila (ver `pestanas.rs`).
+    pub otras: Vec<Doc>,
+    pub pos_pestana: usize,
+    pub sig_id: u64,
+    /// Mientras se abre un archivo en una pestaña nueva (para que la confirmación de archivos grandes lo sepa).
+    pub abriendo_pestana: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -408,11 +421,47 @@ pub fn capturar(tabla: Option<PathBuf>, vista: Vista, salida: PathBuf) {
     iniciar(tabla, Some((salida, vista, (1180, 694))));
 }
 
+/// Nombre de la clase de ventana. `TABULA_CLASE` lo cambia para probar sin tocar las ventanas abiertas.
+fn clase_ventana() -> String {
+    std::env::var("TABULA_CLASE").unwrap_or_else(|_| "TabulaVentana".into())
+}
+
+/// Marca de los mensajes WM_COPYDATA entre ventanas de Tabula («TABL»).
+const COPIA_RUTA: usize = 0x5441_424C;
+
+/// En modo pestañas, si ya hay una ventana de Tabula, le manda la ruta para que la abra en una pestaña nueva.
+/// Devuelve `true` si la mandó (y entonces este proceso no abre ventana).
+fn enviar_a_ventana_abierta(ruta: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+    let ruta = std::path::absolute(ruta).unwrap_or_else(|_| ruta.to_path_buf());
+    unsafe {
+        let otra = FindWindowW(ancho(&clase_ventana()).as_ptr(), std::ptr::null());
+        if otra.is_null() {
+            return false;
+        }
+        // Que la otra ventana pueda pasar al frente (este proceso lo abrió el usuario y tiene ese permiso).
+        AllowSetForegroundWindow(ASFW_ANY);
+        let texto: Vec<u16> = ruta.as_os_str().encode_wide().collect();
+        let datos = COPYDATASTRUCT { dwData: COPIA_RUTA, cbData: (texto.len() * 2) as u32, lpData: texto.as_ptr() as *mut _ };
+        let mut r = 0usize;
+        // Solo cuenta si la otra ventana respondió que la abre (una versión vieja de Tabula no responde 1).
+        SendMessageTimeoutW(otra, WM_COPYDATA, 0, &datos as *const _ as isize, SMTO_ABORTIFHUNG, 5000, &mut r) != 0 && r == 1
+    }
+}
+
 fn iniciar(ruta: Option<PathBuf>, captura: Option<(PathBuf, Vista, (i32, i32))>) {
+    if captura.is_none() {
+        if let Some(r) = &ruta {
+            if Ajustes::cargar().abrir_en == crate::ajustes::AbrirEn::Pestana && enviar_a_ventana_abierta(r) {
+                return;
+            }
+        }
+    }
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let instancia = windows_sys::Win32::System::LibraryLoader::GetModuleHandleW(std::ptr::null());
-        let clase = ancho("TabulaVentana");
+        let clase = ancho(&clase_ventana());
         let mut icono = LoadIconW(instancia, 1 as _);
         if icono.is_null() {
             icono = LoadIconW(std::ptr::null_mut(), IDI_APPLICATION);
@@ -497,6 +546,10 @@ fn iniciar(ruta: Option<PathBuf>, captura: Option<(PathBuf, Vista, (i32, i32))>)
             sin_guardar: captura.is_some(),
             sug_sel: 0,
             caja_expresion: None,
+            otras: Vec::new(),
+            pos_pestana: 0,
+            sig_id: 1,
+            abriendo_pestana: false,
         };
         if let Some((_, v, _)) = &captura {
             app.aj.vista = *v;
@@ -524,6 +577,14 @@ fn iniciar(ruta: Option<PathBuf>, captura: Option<(PathBuf, Vista, (i32, i32))>)
                 Ok("ajustes") => app.ajustes_abiertos = true,
                 Ok("atajos") => app.atajos_abiertos = true,
                 _ => {}
+            }
+            // TABULA_CAPTURA_PESTANAS="a.csv;b.csv": más tablas abiertas como pestañas (la activa es la primera).
+            if let Ok(v) = std::env::var("TABULA_CAPTURA_PESTANAS") {
+                for r in v.split(';').filter(|r| !r.is_empty()) {
+                    app.abrir_en_pestana(Path::new(r), true);
+                }
+                app.cambiar_pestana(0);
+                app.pendientes.clear();
             }
             // TABULA_CAPTURA_FILTRO="texto": la barra de filtro con el foco y ese texto (para ver las sugerencias).
             if let Ok(t) = std::env::var("TABULA_CAPTURA_FILTRO") {
@@ -646,9 +707,16 @@ fn ejecutar(hwnd: HWND, o: Orden) {
             Orden::Titulo(t) => {
                 SetWindowTextW(hwnd, ancho(&t).as_ptr());
             }
-            Orden::ConfirmarAbrir { ruta, pregunta } => {
+            Orden::AbrirAqui(ruta) => {
+                if IsIconic(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                }
+                SetForegroundWindow(hwnd);
+                con_app(|a| a.abrir_o_nueva(&ruta));
+            }
+            Orden::ConfirmarAbrir { ruta, pregunta, pestana } => {
                 if preguntar(hwnd, &pregunta) {
-                    con_app(|a| a.abrir_con(&ruta, true));
+                    con_app(|a| if pestana { a.abrir_en_pestana(&ruta, true) } else { a.abrir_con(&ruta, true) });
                 }
             }
             Orden::Copiar { texto, filas } => {
@@ -681,6 +749,17 @@ fn zoom(hwnd: HWND) {
         con_app(|a| a.zoom_previo = Some(rc));
         SetWindowPos(hwnd, std::ptr::null_mut(), r.x as i32, r.y as i32, r.w as i32, r.h as i32, SWP_NOZORDER);
     }
+}
+
+/// Avisa a la ventana del avance del índice de la tabla `id` (la pestaña puede no ser la activa).
+fn avisador(hwnd: isize, id: u64) -> Box<dyn Fn(Progreso) + Send> {
+    Box::new(move |p| {
+        let (tipo, lp) = match p {
+            Progreso::Indexando { bytes, total } => (0usize, ((bytes as f64 / total.max(1) as f64) * 1000.0) as isize),
+            Progreso::Listo { filas } => (1usize, filas as isize),
+        };
+        unsafe { PostMessageW(hwnd as _, WM_INDICE, tipo | ((id as usize) << 1), lp) };
+    })
 }
 
 fn xy(lp: LPARAM) -> (f32, f32) {
@@ -811,7 +890,13 @@ unsafe extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
             Some(0)
         }
         WM_INDICE => {
-            con_app(|a| a.progreso_indice(wp as u32, lp as u64));
+            let (tipo, id) = ((wp & 1) as u32, (wp >> 1) as u64);
+            con_app(|a| {
+                // Si es de una pestaña que no está a la vista, se pone al día cuando se activa.
+                if a.doc.as_ref().is_some_and(|d| d.id == id) {
+                    a.progreso_indice(tipo, lp as u64);
+                }
+            });
             Some(0)
         }
         WM_ACTIVATE => {
@@ -822,6 +907,19 @@ unsafe extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
         WM_SETTINGCHANGE => {
             con_app(|a| a.revisar_tema());
             None
+        }
+        WM_COPYDATA => {
+            use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
+            let datos = unsafe { &*(lp as *const COPYDATASTRUCT) };
+            if datos.dwData != COPIA_RUTA || datos.lpData.is_null() {
+                return 0;
+            }
+            let texto = unsafe { std::slice::from_raw_parts(datos.lpData as *const u16, datos.cbData as usize / 2) };
+            let ruta = PathBuf::from(String::from_utf16_lossy(texto));
+            // Se abre después de responder (el otro proceso espera la respuesta).
+            con_app(|a| a.pendientes.push(Orden::AbrirAqui(ruta)));
+            unsafe { PostMessageW(hwnd, WM_NULL, 0, 0) };
+            return 1;
         }
         WM_DROPFILES => {
             let hd = wp as HDROP;
@@ -943,13 +1041,112 @@ impl App {
 
     // ───────────── Archivos ─────────────
 
-    /// Abre aquí si la ventana está vacía; si no, en otra ventana.
+    /// Abre aquí si la ventana está vacía; si no, en otra ventana o en una pestaña nueva (según Ajustes).
     pub fn abrir_o_nueva(&mut self, r: &Path) {
         if self.doc.is_none() {
             self.abrir(r);
+        } else if self.aj.abrir_en == crate::ajustes::AbrirEn::Pestana {
+            // Si ya está abierto en una pestaña, se va a esa.
+            let ruta = std::path::absolute(r).unwrap_or_else(|_| r.to_path_buf());
+            if let Some(k) = self.rutas_pestanas().iter().position(|x| x.eq(&ruta)) {
+                self.cambiar_pestana(k);
+            } else {
+                self.abrir_en_pestana(r, false);
+            }
         } else {
             self.pendientes.push(Orden::NuevaVentana(r.to_path_buf()));
         }
+    }
+
+    /// Abre `r` en una pestaña nueva al lado de la activa (si falla, todo queda como estaba).
+    pub fn abrir_en_pestana(&mut self, r: &Path, confirmado: bool) {
+        if let Foco::Celda { .. } = self.foco {
+            self.confirmar_celda(0, 0);
+        }
+        let previo = self.doc.take();
+        self.abriendo_pestana = true;
+        self.abrir_con(r, confirmado);
+        self.abriendo_pestana = false;
+        match (previo, self.doc.take()) {
+            (Some(p), Some(n)) => {
+                self.doc = Some(p);
+                crate::pestanas::agregar(&mut self.doc, &mut self.otras, &mut self.pos_pestana, n);
+                self.tras_cambiar_pestana();
+            }
+            (Some(p), None) => self.doc = Some(p),
+            (None, n) => self.doc = n,
+        }
+        self.repintar();
+    }
+
+    /// Rutas de las pestañas en orden.
+    pub fn rutas_pestanas(&self) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = self.otras.iter().map(|d| d.ruta.clone()).collect();
+        if let Some(d) = &self.doc {
+            v.insert(self.pos_pestana.min(v.len()), d.ruta.clone());
+        }
+        v
+    }
+
+    /// (nombre, con cambios sin guardar) de cada pestaña, en orden.
+    pub fn pestanas(&self) -> Vec<(String, bool)> {
+        let mut v: Vec<(String, bool)> = self.otras.iter().map(|d| (d.nombre(), d.ediciones.pendientes())).collect();
+        if let Some(d) = &self.doc {
+            v.insert(self.pos_pestana.min(v.len()), (d.nombre(), d.ediciones.pendientes()));
+        }
+        v
+    }
+
+    pub fn cambiar_pestana(&mut self, k: usize) {
+        if k == self.pos_pestana || k >= crate::pestanas::total(&self.doc, &self.otras) {
+            return;
+        }
+        if let Foco::Celda { .. } = self.foco {
+            self.confirmar_celda(0, 0);
+        }
+        crate::pestanas::activar(&mut self.doc, &mut self.otras, &mut self.pos_pestana, k);
+        self.tras_cambiar_pestana();
+    }
+
+    /// Lo que depende de la pestaña activa y no vive en `Doc`.
+    fn tras_cambiar_pestana(&mut self) {
+        self.foco = Foco::Tabla;
+        self.entrada = Entrada::default();
+        self.buscar_visible = false;
+        self.progreso = None;
+        self.sug_sel = 0;
+        let Some(d) = self.doc.as_mut() else { return };
+        let nombre = d.nombre();
+        self.pendientes.push(Orden::Titulo(format!("{nombre} — Tabula")));
+        // Lo que llegó mientras no estaba a la vista.
+        self.recoger_trabajo();
+        if let Some(d) = self.doc.as_mut() {
+            if let Datos::Partes(p) = &d.datos {
+                if p.listo() && d.indexando.is_some() {
+                    let filas = p.filas().unwrap_or(0);
+                    self.progreso_indice(1, filas);
+                }
+            }
+        }
+        self.revisar_cambio_externo();
+        self.repintar();
+    }
+
+    /// Cierra la pestaña `k` (guardando antes). Si era la única, cierra la ventana.
+    pub fn cerrar_pestana(&mut self, k: usize) {
+        if crate::pestanas::total(&self.doc, &self.otras) <= 1 {
+            self.pendientes.push(Orden::Cerrar);
+            return;
+        }
+        self.cambiar_pestana(k);
+        if let Foco::Celda { .. } = self.foco {
+            self.confirmar_celda(0, 0);
+        }
+        if let Some(m) = self.guardar() {
+            self.pendientes.push(Orden::Aviso(m));
+        }
+        crate::pestanas::cerrar_activa(&mut self.doc, &mut self.otras, &mut self.pos_pestana);
+        self.tras_cambiar_pestana();
     }
 
     pub fn abrir(&mut self, ruta: &Path) {
@@ -968,18 +1165,13 @@ impl App {
                     tam_legible(peso),
                     tam_legible(limite)
                 );
-                self.pendientes.push(Orden::ConfirmarAbrir { ruta, pregunta });
+                let pestana = self.abriendo_pestana;
+                self.pendientes.push(Orden::ConfirmarAbrir { ruta, pregunta, pestana });
                 return;
             }
         }
         let hwnd = self.hwnd as isize;
-        let avisar: Box<dyn Fn(Progreso) + Send> = Box::new(move |p| {
-            let (wp, lp) = match p {
-                Progreso::Indexando { bytes, total } => (0usize, ((bytes as f64 / total.max(1) as f64) * 1000.0) as isize),
-                Progreso::Listo { filas } => (1usize, filas as isize),
-            };
-            unsafe { PostMessageW(hwnd as _, WM_INDICE, wp, lp) };
-        });
+        let avisar = avisador(hwnd, self.sig_id);
         unsafe { SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_WAIT)) };
         let datos = match elegir_fuente(&ruta, &self.aj, avisar) {
             Ok(d) => d,
@@ -1005,7 +1197,10 @@ impl App {
         let trabajo = Trabajo::nuevo(self.hwnd as isize, lector, tipos.clone(), limite);
         let meta = std::fs::metadata(&ruta).ok();
         let indexando = matches!(datos, Datos::Partes(_)).then_some(0.0);
+        let id = self.sig_id;
+        self.sig_id += 1;
         self.doc = Some(Doc {
+            id,
             fecha: meta.as_ref().and_then(|m| m.modified().ok()),
             tam: meta.map(|m| m.len()).unwrap_or(0),
             ruta: ruta.clone(),
@@ -1107,13 +1302,7 @@ impl App {
                 &ruta,
                 dia,
                 self.aj.bloque_mib as u64 * ram::MIB,
-                Box::new(move |p| {
-                    let (wp, lp) = match p {
-                        Progreso::Indexando { bytes, total } => (0usize, ((bytes as f64 / total.max(1) as f64) * 1000.0) as isize),
-                        Progreso::Listo { filas } => (1usize, filas as isize),
-                    };
-                    unsafe { PostMessageW(hwnd as _, WM_INDICE, wp, lp) };
-                }),
+                avisador(hwnd, self.sig_id),
             )
             .map(Datos::Partes),
             _ => CsvMemoria::abrir(&ruta, dia).map(Datos::Memoria),
@@ -1264,13 +1453,7 @@ impl App {
                 match hecho {
                     Ok(()) => {
                         let hwnd = self.hwnd as isize;
-                        p.reindexar(Box::new(move |pr| {
-                            let (wp, lp) = match pr {
-                                Progreso::Indexando { bytes, total } => (0usize, ((bytes as f64 / total.max(1) as f64) * 1000.0) as isize),
-                                Progreso::Listo { filas } => (1usize, filas as isize),
-                            };
-                            unsafe { PostMessageW(hwnd as _, WM_INDICE, wp, lp) };
-                        }));
+                        p.reindexar(avisador(hwnd, d.id));
                         d.indexando = Some(0.0);
                         Ok(())
                     }
@@ -1314,9 +1497,14 @@ impl App {
         if let Foco::Celda { .. } = self.foco {
             self.confirmar_celda(0, 0);
         }
-        let r = self.guardar();
+        let mut avisos: Vec<String> = self.guardar().into_iter().collect();
+        // Las demás pestañas también se guardan.
+        for d in std::mem::take(&mut self.otras) {
+            self.doc = Some(d);
+            avisos.extend(self.guardar());
+        }
         self.guardar_ajustes();
-        r
+        (!avisos.is_empty()).then(|| avisos.join("\n\n"))
     }
 
     // ───────────── Consultas ─────────────
@@ -1830,7 +2018,17 @@ impl App {
                     true
                 }
                 0x57 /* W */ => {
-                    self.pendientes.push(Orden::Cerrar);
+                    let k = self.pos_pestana;
+                    self.cerrar_pestana(k);
+                    true
+                }
+                VK_TAB | VK_NEXT | VK_PRIOR => {
+                    let n = crate::pestanas::total(&self.doc, &self.otras);
+                    if n > 1 {
+                        let atras = (vk == VK_TAB && mayus) || vk == VK_PRIOR;
+                        let k = if atras { (self.pos_pestana + n - 1) % n } else { (self.pos_pestana + 1) % n };
+                        self.cambiar_pestana(k);
+                    }
                     true
                 }
                 0x53 /* S */ => {
@@ -2337,6 +2535,8 @@ impl App {
             Some(Zona::Vista(v)) => self.cambiar_vista(v),
             Some(Zona::Candado) => self.alternar_candado(),
             Some(Zona::AbrirArchivo) => self.pendientes.push(Orden::Dialogo),
+            Some(Zona::Pestana(k)) => self.cambiar_pestana(k),
+            Some(Zona::CerrarPestana(k)) => self.cerrar_pestana(k),
             Some(Zona::Reciente(i)) => {
                 if let Some(r) = self.recientes_existentes().get(i).cloned() {
                     self.abrir(&r);
@@ -2351,6 +2551,15 @@ impl App {
                 let actual = self.doc.as_ref().map(|d| d.consulta.busqueda.clone()).unwrap_or_default();
                 self.entrada = Entrada::con(&actual, true);
                 self.foco = Foco::Buscar;
+            }
+            Some(Zona::BuscarLimpiar) => {
+                self.entrada = Entrada::default();
+                self.foco = Foco::Tabla;
+                self.buscar_visible = false;
+                if let Some(d) = self.doc.as_mut() {
+                    d.consulta.busqueda.clear();
+                }
+                self.ejecutar_consulta();
             }
             Some(Zona::Buscar) => {
                 if self.foco != Foco::Buscar {

@@ -23,6 +23,7 @@ mod letras;
 mod paneles;
 mod partes;
 mod pincel;
+mod pestanas;
 mod pintar;
 mod ram;
 mod rejilla;

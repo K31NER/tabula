@@ -42,6 +42,9 @@ justo para ver los datos.
   línea quedan como estaban.
 - **Excel y Parquet**, solo para ver: se abren desde Tabula (Ctrl + O o arrastrando el archivo). Si un Excel tiene
   varias hojas, aparecen pestañas.
+- **Ventanas o pestañas**: en Ajustes eliges si otra tabla se abre en una ventana nueva o en una pestaña, como en
+  un navegador. En modo pestañas, el doble clic en un `.csv` o `tabula archivo.csv` la abre en la ventana que ya
+  está abierta.
 - **Pantalla de inicio** con un botón para buscar el archivo y la lista de tablas recientes.
 - Sigue el tema claro u oscuro de Windows y ofrece 8 colores de acento. Si otro programa cambia el archivo, la tabla
   se actualiza al volver a la ventana.
@@ -60,7 +63,8 @@ justo para ver los datos.
 |---|---|
 | **Archivo** | |
 | Ctrl + O | Abrir una tabla |
-| Ctrl + W | Cerrar la ventana |
+| Ctrl + W | Cerrar la pestaña (o la ventana, si es la última) |
+| Ctrl + Tab / Ctrl + Mayús + Tab | Pestaña siguiente / anterior |
 | F5 | Volver a leer el archivo |
 | Ctrl + S | Guardar ahora (en archivos grandes se guarda así, al cerrar el candado o al salir) |
 | **Navegar** | |

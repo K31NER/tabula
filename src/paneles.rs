@@ -62,6 +62,7 @@ pub enum Accion {
     Memoria { x0: f32, w: f32 },
     MemoriaRecomendada,
     Bloque(u32),
+    AbrirEn(crate::ajustes::AbrirEn),
 }
 
 /// Valor del deslizador de memoria (escala logarítmica entre el mínimo y el tope), redondeado a 10 MiB.
@@ -137,6 +138,7 @@ pub fn ejecutar_ajuste(app: &mut App, a: Accion, x: f32) {
         }
         Accion::MemoriaRecomendada => app.aj.limite_memoria = None,
         Accion::Bloque(b) => app.aj.bloque_mib = b,
+        Accion::AbrirEn(a) => app.aj.abrir_en = a,
     }
     app.guardar_ajustes();
     app.aplicar_tema();
@@ -615,6 +617,13 @@ pub fn pintar_ajustes(app: &mut App) {
 
     // Datos.
     titulo(&mut pi, &mut y, "DATOS");
+    {
+        use crate::ajustes::AbrirEn;
+        etiqueta(&mut pi, y, "Abrir archivos en", Some("Ctrl + O, arrastrar, doble clic"));
+        segmentos(&mut pi, y, &[("Ventana nueva", Accion::AbrirEn(AbrirEn::Ventana), aj.abrir_en == AbrirEn::Ventana), ("Pestañas", Accion::AbrirEn(AbrirEn::Pestana), aj.abrir_en == AbrirEn::Pestana)]);
+        linea(&mut pi, y);
+        y += fila;
+    }
     etiqueta(&mut pi, y, "Navegación", None);
     let pag = matches!(aj.navegacion, Navegacion::Paginas(_));
     segmentos(&mut pi, y, &[("Scroll continuo", Accion::Navegacion(Navegacion::Scroll), !pag), ("Paginación", Accion::Navegacion(Navegacion::Paginas(match aj.navegacion {
@@ -701,7 +710,7 @@ pub fn pintar_ajustes(app: &mut App) {
 // ───────────── Atajos (F1) ─────────────
 
 pub const ATAJOS: &[(&str, &[(&str, &str)])] = &[
-    ("Archivo", &[("Ctrl + O", "Abrir una tabla"), ("Ctrl + W", "Cerrar la ventana"), ("F5", "Volver a leer el archivo"), ("Ctrl + S", "Guardar ahora")]),
+    ("Archivo", &[("Ctrl + O", "Abrir una tabla"), ("Ctrl + W", "Cerrar la pestaña o la ventana"), ("Ctrl + Tab", "Pestaña siguiente (Mayús: anterior)"), ("F5", "Volver a leer el archivo"), ("Ctrl + S", "Guardar ahora")]),
     ("Navegar", &[("Flechas", "Moverse por las celdas"), ("Re Pág / Av Pág", "Una pantalla arriba o abajo"), ("Inicio / Fin", "Primera o última columna"), ("Ctrl + Inicio / Fin", "Primera o última celda"), ("Ctrl + G", "Ir a una fila"), ("Alt + ← / →", "Página anterior o siguiente")]),
     ("Seleccionar", &[("Mayús + flechas", "Ampliar la selección"), ("Ctrl + A", "Seleccionar todo"), ("Ctrl + Espacio", "Toda la columna"), ("Mayús + Espacio", "Toda la fila"), ("Ctrl + C", "Copiar (TSV, para Excel)"), ("Ctrl + Mayús + C", "Copiar como Markdown, JSON o SQL")]),
     ("Datos", &[("Clic en encabezado", "Ordenar"), ("Ctrl + F", "Buscar en la tabla"), ("F3 / Mayús + F3", "Siguiente o anterior coincidencia"), ("Ctrl + Mayús + F", "Filtrar la columna actual"), ("Ctrl + Mayús + L", "Quitar todos los filtros"), ("Ctrl + I", "Panel de estadísticas")]),

@@ -136,6 +136,14 @@ impl AjustesVista {
     }
 }
 
+/// Dónde se abre otra tabla (Ctrl + O, arrastrar, doble clic en un .csv, `tabula archivo.csv`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize, Default)]
+pub enum AbrirEn {
+    #[default]
+    Ventana,
+    Pestana,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ajustes {
@@ -152,6 +160,7 @@ pub struct Ajustes {
     pub ultimo_archivo: Option<PathBuf>,
     /// Últimas tablas abiertas, la más reciente primero (pantalla de inicio).
     pub recientes: Vec<PathBuf>,
+    pub abrir_en: AbrirEn,
 }
 
 impl Default for Ajustes {
@@ -168,6 +177,7 @@ impl Default for Ajustes {
             vistas: Vista::TODAS.map(AjustesVista::de_fabrica),
             ultimo_archivo: None,
             recientes: Vec::new(),
+            abrir_en: AbrirEn::Ventana,
         }
     }
 }
@@ -229,6 +239,16 @@ impl Ajustes {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn abrir_en_ventana_por_defecto_y_se_guarda() {
+        // Un ajustes.json de antes no tiene el campo: sigue abriendo en otra ventana.
+        assert_eq!(Ajustes::desde_json(r#"{"vista":"Densa"}"#).abrir_en, AbrirEn::Ventana);
+        let mut a = Ajustes::default();
+        a.abrir_en = AbrirEn::Pestana;
+        let s = serde_json::to_string(&a).unwrap();
+        assert_eq!(Ajustes::desde_json(&s).abrir_en, AbrirEn::Pestana);
+    }
 
     #[test]
     fn recientes_sin_repetir_y_con_tope() {

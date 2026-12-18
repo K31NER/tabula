@@ -249,6 +249,10 @@ impl App {
         let activa = self.activa;
         let vista = self.aj.vista;
         let buscar_visible = self.buscar_visible || self.doc.as_ref().is_some_and(|d| !d.consulta.busqueda.is_empty());
+        let busqueda = self.doc.as_ref().map(|d| d.consulta.busqueda.clone()).unwrap_or_default();
+        // En modo pestañas (o si hay más de una) la barra muestra las pestañas en vez del nombre.
+        let pestanas = if !self.otras.is_empty() || (self.aj.abrir_en == crate::ajustes::AbrirEn::Pestana && self.doc.is_some()) { self.pestanas() } else { Vec::new() };
+        let pos_pestana = self.pos_pestana;
         let foco = self.foco;
         let entrada = self.entrada.clone();
         let parpadeo = self.parpadeo;
@@ -320,12 +324,24 @@ impl App {
             if buscar_visible || foco == Foco::Buscar {
                 let bw2 = (230.0 * e).round().min(x - 260.0 * e).max(120.0 * e);
                 x -= bw2 + 10.0 * e;
-                let (txt, cur, all) = if foco == Foco::Buscar { (entrada.texto.clone(), Some(entrada.cursor), entrada.todo) } else { (String::new(), None, false) };
-                let aplicada = if foco == Foco::Buscar { txt.clone() } else { String::new() };
-                let _ = aplicada;
-                pi.campo(x, by, bw2, b, &txt, cur, all, "Buscar en la tabla", Zona::Buscar, parpadeo, false);
+                // Sin el foco se sigue viendo lo que se está buscando (la búsqueda sigue aplicada).
+                let (txt, cur, all) = if foco == Foco::Buscar { (entrada.texto.clone(), Some(entrada.cursor), entrada.todo) } else { (busqueda.clone(), None, false) };
+                pi.campo(x, by, bw2 - 26.0 * e, b, &txt, cur, all, "Buscar en la tabla", Zona::Buscar, parpadeo, false);
+                pi.rect(x + bw2 - 34.0 * e, by, 34.0 * e, b, 7.0 * e, t.sup);
+                pi.borde(x, by, bw2, b, 7.0 * e, if foco == Foco::Buscar { 1.5 * e } else { e }, if foco == Foco::Buscar { t.acento } else { t.borde });
                 let tam = (15.0 * e).round();
-                pi.icono("buscar", x + bw2 - tam - 9.0 * e, by + (b - tam) / 2.0, tam, t.tenue);
+                let bx = x + bw2 - tam - 9.0 * e;
+                if txt.is_empty() {
+                    pi.icono("buscar", bx, by + (b - tam) / 2.0, tam, t.tenue);
+                } else {
+                    // × para borrar la búsqueda.
+                    let s = sobre == Some(Zona::BuscarLimpiar);
+                    if s {
+                        pi.rect(bx - 5.0 * e, by + 4.0 * e, tam + 10.0 * e, b - 8.0 * e, 5.0 * e, t.hover);
+                    }
+                    pi.icono("cerrar", bx, by + (b - tam) / 2.0, tam, if s { t.texto } else { t.tenue });
+                    pi.zona(bx - 5.0 * e, by, tam + 10.0 * e, b, Zona::BuscarLimpiar);
+                }
             } else {
                 x -= b + 6.0 * e;
                 pi.boton("buscar", x, by, b, b, Zona::BuscarIcono, sobre == Some(Zona::BuscarIcono), false, t.suave);
@@ -336,6 +352,50 @@ impl App {
         let tam_ic = (18.0 * e).round();
         pi.icono("tabla", lx, (bh - tam_ic) / 2.0, tam_ic, t.acento);
         lx += tam_ic + 10.0 * e;
+        if !pestanas.is_empty() {
+            let n = pestanas.len() as f32;
+            let disponible = (x - lx - 16.0 * e).max(60.0 * e);
+            let pw = (disponible / n).clamp(70.0 * e, 210.0 * e).floor();
+            let ph = (bh - 12.0 * e).round();
+            let py = ((bh - ph) / 2.0).round();
+            let tam = (12.5 * e).round();
+            for (i, (nom, cambios)) in pestanas.iter().enumerate() {
+                let px = lx + i as f32 * (pw + 4.0 * e);
+                if px + 40.0 * e > x {
+                    break;
+                }
+                let ancho = pw.min(x - 12.0 * e - px);
+                let activa_p = i == pos_pestana;
+                let s = matches!(sobre, Some(Zona::Pestana(k)) | Some(Zona::CerrarPestana(k)) if k == i);
+                if activa_p {
+                    pi.rect(px, py, ancho, ph, 8.0 * e, t.sup2);
+                    pi.rect(px + 10.0 * e, py + ph - 2.0 * e, ancho - 20.0 * e, 2.0 * e, e, t.acento);
+                } else if s {
+                    pi.rect(px, py, ancho, ph, 8.0 * e, t.hover);
+                }
+                let rec = Recorte::de(px, py, ancho - 26.0 * e, ph);
+                let color = if activa_p { t.texto } else { t.suave };
+                let tic = (14.0 * e).round();
+                pi.icono("archivo-csv", px + 10.0 * e, py + (ph - tic) / 2.0, tic, if activa_p { t.acento } else { t.tenue });
+                pi.texto(nom, px + 30.0 * e, py, ph, tam, if activa_p { 600 } else { 500 }, Fam::Sans, color, ancho - 60.0 * e, rec);
+                pi.zona(px, py, ancho, ph, Zona::Pestana(i));
+                // × al pasar el ratón o en la activa; un punto si tiene cambios sin guardar.
+                let cx = px + ancho - 24.0 * e;
+                let cb = 18.0 * e;
+                if activa_p || s {
+                    let sc = sobre == Some(Zona::CerrarPestana(i));
+                    if sc {
+                        pi.rect(cx, py + (ph - cb) / 2.0, cb, cb, 5.0 * e, t.hover);
+                    }
+                    let ti = (12.0 * e).round();
+                    pi.icono("cerrar", cx + (cb - ti) / 2.0, py + (ph - ti) / 2.0, ti, if sc { t.texto } else { t.tenue });
+                    pi.zona(cx, py, cb, ph, Zona::CerrarPestana(i));
+                } else if *cambios {
+                    pincel::circulo(pi.p, cx + cb / 2.0, py + ph / 2.0, 3.5 * e, t.aviso);
+                }
+            }
+            return;
+        }
         let maxw = (x - lx - 16.0 * e).max(40.0 * e);
         let nw = pi.texto(&nombre, lx, 0.0, bh, (13.5 * e).round(), 600, Fam::Sans, if activa { t.texto } else { t.suave }, maxw * 0.7, todo);
         lx += nw + 10.0 * e;
@@ -522,7 +582,9 @@ impl App {
             partes.push(format!("{} > 100", nombre(d, c)));
         }
         if let Some(c) = txt {
-            let v: String = d.datos.f().celda(0, c).chars().take(16).collect();
+            // Un valor de muestra de una línea y sin comillas (un salto de línea cortaba el texto de ejemplo).
+            let v: String = d.datos.f().celda(0, c).chars().map(|ch| if ch.is_control() { ' ' } else { ch }).filter(|&ch| ch != '"').take(16).collect();
+            let v = v.split_whitespace().collect::<Vec<_>>().join(" ");
             let v = if v.is_empty() { "…".to_string() } else { v };
             partes.push(format!("{} = \"{v}\"", nombre(d, c)));
         }
