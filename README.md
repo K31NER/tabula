@@ -40,6 +40,9 @@ justo para ver los datos.
   solo a los 0,7 s, como Folio. Se guarda en un archivo temporal que luego reemplaza al original, así nunca queda a
   medias. **Solo cambian las celdas que tocaste**: el delimitador, las comillas, la codificación y los saltos de
   línea quedan como estaban.
+- **Bases SQLite** (`.db`, `.sqlite`, `.sqlite3`), solo para ver: cada tabla y vista es una pestaña al pie, con los
+  mismos filtros, orden, búsqueda, estadísticas y «copiar como» que un CSV. Las tablas enormes no se cargan enteras
+  (2 millones de filas abren en 0,2 s).
 - **Excel y Parquet**, solo para ver: se abren desde Tabula (Ctrl + O o arrastrando el archivo). Si un Excel tiene
   varias hojas, aparecen pestañas.
 - **Ventanas o pestañas**: en Ajustes eliges si otra tabla se abre en una ventana nueva o en una pestaña, como en
@@ -63,7 +66,7 @@ justo para ver los datos.
 |---|---|
 | **Archivo** | |
 | Ctrl + O | Abrir una tabla |
-| Ctrl + W | Cerrar la pestaña (o la ventana, si es la última) |
+| Ctrl + W | Cerrar la pestaña (con la última vuelve al inicio) |
 | Ctrl + Tab / Ctrl + Mayús + Tab | Pestaña siguiente / anterior |
 | F5 | Volver a leer el archivo |
 | Ctrl + S | Guardar ahora (en archivos grandes se guarda así, al cerrar el candado o al salir) |

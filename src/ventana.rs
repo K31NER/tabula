@@ -18,6 +18,7 @@ use crate::tabla::{Fuente, TablaFija};
 use crate::tema::Tema;
 use crate::tipos::TiposColumna;
 use crate::trabajo::{Pedido, Resultado, Trabajo, WM_TRABAJO};
+use crate::lector_sqlite::{self, TablaSqlite};
 use crate::{excel, expresion, lector_parquet, ram};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -172,6 +173,8 @@ pub enum Datos {
     Memoria(CsvMemoria),
     Partes(CsvPartes),
     Fija(TablaFija),
+    /// Una tabla o vista de una base SQLite (solo lectura).
+    Sqlite(TablaSqlite),
 }
 
 impl Datos {
@@ -180,6 +183,7 @@ impl Datos {
             Datos::Memoria(m) => m,
             Datos::Partes(p) => p,
             Datos::Fija(t) => t,
+            Datos::Sqlite(t) => t,
         }
     }
     pub fn r(&self) -> &dyn Fuente {
@@ -187,13 +191,14 @@ impl Datos {
             Datos::Memoria(m) => m,
             Datos::Partes(p) => p,
             Datos::Fija(t) => t,
+            Datos::Sqlite(t) => t,
         }
     }
     pub fn dialecto(&self) -> Option<Dialecto> {
         match self {
             Datos::Memoria(m) => Some(*m.dialecto()),
             Datos::Partes(p) => Some(*p.dialecto()),
-            Datos::Fija(_) => None,
+            Datos::Fija(_) | Datos::Sqlite(_) => None,
         }
     }
     /// Filas que se pueden mostrar ya (en modo por partes, las indexadas).
@@ -376,6 +381,32 @@ pub fn es_excel(r: &Path) -> bool {
     r.extension().is_some_and(|e| ["xlsx", "xlsm", "xls", "xlsb", "ods"].iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
+/// Bases SQLite: por la extensión y confirmado por los primeros bytes (un «.db» puede ser otra cosa).
+pub fn es_sqlite(r: &Path) -> bool {
+    r.extension().is_some_and(|e| ["db", "sqlite", "sqlite3", "db3"].iter().any(|x| e.eq_ignore_ascii_case(x))) && lector_sqlite::es_sqlite(r)
+}
+
+/// Las hojas (Excel) o tablas y vistas (SQLite) del archivo; vacío para los demás formatos.
+pub fn hojas_de(r: &Path) -> Vec<String> {
+    if es_excel(r) {
+        excel::hojas(r).unwrap_or_default()
+    } else if es_sqlite(r) {
+        lector_sqlite::tablas(r).map(|v| v.into_iter().map(|t| t.0).collect()).unwrap_or_default()
+    } else {
+        vec![]
+    }
+}
+
+/// La hoja `i` de un Excel o la tabla `i` de una base SQLite.
+fn abrir_hoja(ruta: &Path, hojas: &[String], i: usize) -> Result<Datos, String> {
+    if es_sqlite(ruta) {
+        let nombre = hojas.get(i).ok_or("La tabla ya no existe")?;
+        TablaSqlite::abrir(ruta, nombre).map(Datos::Sqlite).map_err(|e| e.to_string())
+    } else {
+        excel::abrir_hoja(ruta, i).map(Datos::Fija)
+    }
+}
+
 pub fn es_parquet(r: &Path) -> bool {
     r.extension().is_some_and(|e| e.eq_ignore_ascii_case("parquet") || e.eq_ignore_ascii_case("pq"))
 }
@@ -387,6 +418,14 @@ pub fn elegir_fuente(ruta: &Path, aj: &Ajustes, avisar: Box<dyn Fn(Progreso) + S
     }
     if es_parquet(ruta) {
         return lector_parquet::abrir_parquet(ruta).map(Datos::Fija);
+    }
+    if es_sqlite(ruta) {
+        // La primera tabla (las vistas, después).
+        let tablas = lector_sqlite::tablas(ruta).map_err(|e| e.to_string())?;
+        let Some((nombre, _)) = tablas.iter().find(|t| !t.1).or(tablas.first()) else {
+            return Err("La base no tiene tablas".into());
+        };
+        return TablaSqlite::abrir(ruta, nombre).map(Datos::Sqlite).map_err(|e| e.to_string());
     }
     let tam = std::fs::metadata(ruta).map_err(|e| e.to_string())?.len();
     let mut muestra = vec![0u8; 65536];
@@ -584,6 +623,11 @@ fn iniciar(ruta: Option<PathBuf>, captura: Option<(PathBuf, Vista, (i32, i32))>)
                     app.abrir_en_pestana(Path::new(r), true);
                 }
                 app.cambiar_pestana(0);
+                app.pendientes.clear();
+            }
+            // TABULA_CAPTURA_HOJA=n: otra hoja de un Excel o tabla de una base SQLite.
+            if let Some(n) = std::env::var("TABULA_CAPTURA_HOJA").ok().and_then(|v| v.parse::<usize>().ok()) {
+                app.cambiar_hoja(n);
                 app.pendientes.clear();
             }
             // TABULA_CAPTURA_FILTRO="texto": la barra de filtro con el foco y ese texto (para ver las sugerencias).
@@ -1132,9 +1176,12 @@ impl App {
         self.repintar();
     }
 
-    /// Cierra la pestaña `k` (guardando antes). Si era la única, cierra la ventana.
+    /// Cierra la pestaña `k` (guardando antes). Si era la última, la ventana vuelve a la pantalla de inicio; sin
+    /// pestañas, cierra la ventana.
     pub fn cerrar_pestana(&mut self, k: usize) {
-        if crate::pestanas::total(&self.doc, &self.otras) <= 1 {
+        // En modo ventanas, Ctrl + W con una sola tabla cierra la ventana (como antes).
+        let modo_ventana = self.aj.abrir_en == crate::ajustes::AbrirEn::Ventana && self.otras.is_empty();
+        if self.doc.is_none() || modo_ventana {
             self.pendientes.push(Orden::Cerrar);
             return;
         }
@@ -1146,6 +1193,16 @@ impl App {
             self.pendientes.push(Orden::Aviso(m));
         }
         crate::pestanas::cerrar_activa(&mut self.doc, &mut self.otras, &mut self.pos_pestana);
+        if self.doc.is_none() {
+            // Era la última: la pantalla de inicio (buscar archivo, recientes).
+            self.foco = Foco::Tabla;
+            self.entrada = Entrada::default();
+            self.buscar_visible = false;
+            self.progreso = None;
+            self.pendientes.push(Orden::Titulo("Tabula".into()));
+            self.repintar();
+            return;
+        }
         self.tras_cambiar_pestana();
     }
 
@@ -1180,8 +1237,13 @@ impl App {
                 return;
             }
         };
-        let hojas = if es_excel(&ruta) { excel::hojas(&ruta).unwrap_or_default() } else { vec![] };
-        self.poner_doc(ruta, datos, hojas, 0);
+        let hojas = hojas_de(&ruta);
+        // En SQLite se abre la primera tabla, que puede no ser la primera de la lista (vistas antes).
+        let hoja = match &datos {
+            Datos::Sqlite(t) => hojas.iter().position(|h| h == t.tabla()).unwrap_or(0),
+            _ => 0,
+        };
+        self.poner_doc(ruta, datos, hojas, hoja);
     }
 
     fn poner_doc(&mut self, ruta: PathBuf, mut datos: Datos, hojas: Vec<String>, hoja: usize) {
@@ -1241,7 +1303,8 @@ impl App {
     /// piden (`forzar`).
     pub fn pedir_perfil(&mut self, forzar: bool) {
         let Some(d) = self.doc.as_mut() else { return };
-        if matches!(d.datos, Datos::Partes(_)) && !forzar {
+        let grande = matches!(d.datos, Datos::Partes(_)) || (matches!(d.datos, Datos::Sqlite(_)) && d.datos.filas() > 500_000);
+        if grande && !forzar {
             return;
         }
         d.id_perfil += 1;
@@ -1254,9 +1317,9 @@ impl App {
             return;
         }
         let (ruta, hojas) = (d.ruta.clone(), d.hojas.clone());
-        match excel::abrir_hoja(&ruta, i) {
-            Ok(t) => self.poner_doc(ruta, Datos::Fija(t), hojas, i),
-            Err(e) => self.pendientes.push(Orden::Aviso(format!("No se pudo leer la hoja: {e}"))),
+        match abrir_hoja(&ruta, &hojas, i) {
+            Ok(t) => self.poner_doc(ruta, t, hojas, i),
+            Err(e) => self.pendientes.push(Orden::Aviso(format!("No se pudo leer «{}»: {e}", hojas.get(i).cloned().unwrap_or_default()))),
         }
     }
 
@@ -1271,9 +1334,12 @@ impl App {
         }
         let Some(d) = self.doc.as_ref() else { return };
         let (ruta, consulta, hoja, hojas) = (d.ruta.clone(), d.consulta.clone(), d.hoja, d.hojas.clone());
-        if es_excel(&ruta) {
-            if let Ok(t) = excel::abrir_hoja(&ruta, hoja) {
-                self.poner_doc(ruta, Datos::Fija(t), hojas, hoja);
+        if es_excel(&ruta) || es_sqlite(&ruta) {
+            // Las tablas pueden haber cambiado: se busca la misma por nombre.
+            let nuevas = hojas_de(&ruta);
+            let i = hojas.get(hoja).and_then(|n| nuevas.iter().position(|x| x == n)).unwrap_or(0);
+            if let Ok(t) = abrir_hoja(&ruta, &nuevas, i) {
+                self.poner_doc(ruta, t, nuevas, i);
             }
         } else {
             self.abrir(&ruta);
@@ -1465,7 +1531,7 @@ impl App {
                     }
                 }
             }
-            Datos::Fija(_) => Ok(()),
+            Datos::Fija(_) | Datos::Sqlite(_) => Ok(()),
         };
         match r {
             Ok(()) => {
@@ -1881,7 +1947,7 @@ impl App {
 
     pub fn alternar_candado(&mut self) {
         if !self.editable() {
-            self.avisar("Solo lectura: Excel y Parquet no se editan".into());
+            self.avisar("Solo lectura: Excel, Parquet y SQLite se abren solo para ver".into());
             return;
         }
         if let Foco::Celda { .. } = self.foco {

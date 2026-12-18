@@ -18,6 +18,7 @@ mod filas;
 mod guardar;
 mod instalar;
 mod lector_parquet;
+mod lector_sqlite;
 mod iconos;
 mod letras;
 mod paneles;

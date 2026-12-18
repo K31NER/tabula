@@ -1156,6 +1156,7 @@ impl App {
                     None => "Por partes".to_string(),
                 },
                 Datos::Fija(_) => if crate::ventana::es_excel(&d.ruta) { "Excel · solo lectura" } else { "Parquet · solo lectura" }.to_string(),
+                Datos::Sqlite(t) => format!("SQLite · {} · solo lectura", t.tabla()),
             },
             None,
         ));

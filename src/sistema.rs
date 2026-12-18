@@ -69,7 +69,7 @@ pub fn aviso(hwnd: HWND, titulo: &str, texto: &str) {
 /// Diálogo de Windows para elegir una tabla.
 pub fn elegir_archivo(hwnd: HWND, carpeta: Option<&Path>) -> Option<PathBuf> {
     use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OPENFILENAMEW};
-    let filtro: Vec<u16> = "Tablas (*.csv, *.tsv, *.xlsx, *.parquet)\0*.csv;*.tsv;*.txt;*.xlsx;*.xlsm;*.xls;*.parquet\0Todos los archivos\0*.*\0\0".encode_utf16().collect();
+    let filtro: Vec<u16> = "Tablas (*.csv, *.tsv, *.xlsx, *.parquet, *.db)\0*.csv;*.tsv;*.txt;*.xlsx;*.xlsm;*.xls;*.parquet;*.db;*.sqlite;*.sqlite3;*.db3\0Todos los archivos\0*.*\0\0".encode_utf16().collect();
     let mut nombre = vec![0u16; 4096];
     let inicial = carpeta.map(|c| ancho_os(c.as_os_str()));
     let titulo = ancho("Abrir tabla");
