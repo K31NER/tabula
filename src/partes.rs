@@ -41,6 +41,9 @@ struct Indice {
     fecha: Option<SystemTime>,
     /// El índice no pudo terminar (error de lectura).
     error: Option<String>,
+    /// Dónde y en qué estado terminó (para seguir con lo que se agregue al final sin empezar de cero).
+    fin: u64,
+    estado: Option<EstadoComillas>,
 }
 
 struct Bloque {
@@ -183,6 +186,42 @@ impl CsvPartes {
         (i.tam, i.fecha) != fecha_y_tam(&self.ruta)
     }
 
+    /// El archivo creció al final (una fila agregada): indexa solo lo nuevo, siguiendo desde donde terminó el
+    /// índice. `false` si no se puede (índice sin terminar, archivo más chico) y hay que reindexar.
+    pub fn extender(&mut self) -> bool {
+        let (tam, fecha) = fecha_y_tam(&self.ruta);
+        let (fin, mut est) = {
+            let i = self.indice.read().unwrap();
+            match (i.listo, i.error.is_none(), i.estado) {
+                (true, true, Some(e)) if tam >= i.fin => (i.fin, e),
+                _ => return false,
+            }
+        };
+        let mut nuevo = Vec::new();
+        let leido = File::open(&self.ruta).and_then(|mut f| {
+            f.seek(SeekFrom::Start(fin))?;
+            f.take(tam - fin).read_to_end(&mut nuevo)
+        });
+        if leido.is_err() {
+            return false;
+        }
+        let mut marcas = Vec::new();
+        filas::indexar(&nuevo, &self.d, CADA, fin, &mut marcas, &mut est);
+        {
+            let mut i = self.indice.write().unwrap();
+            i.marcas.extend_from_slice(&marcas);
+            i.filas = est.filas;
+            i.max_campos = est.max_campos;
+            i.fin = fin + nuevo.len() as u64;
+            i.estado = Some(est);
+            (i.tam, i.fecha) = (tam, fecha);
+        }
+        // El último bloque leído puede haber quedado corto.
+        self.cache.clear();
+        self.actualizar();
+        true
+    }
+
     pub fn reindexar(&mut self, avisar: Box<dyn Fn(Progreso) + Send>) {
         self.arrancar_indice(avisar);
     }
@@ -311,6 +350,8 @@ fn indexar_archivo(ruta: &Path, d: &Dialecto, indice: &RwLock<Indice>, cancelar:
     let mut i = indice.write().unwrap();
     i.filas = est.filas;
     i.max_campos = est.max_campos;
+    i.fin = desde;
+    i.estado = Some(est);
     Ok(())
 }
 
@@ -472,6 +513,30 @@ mod pruebas {
             }
         }
         t
+    }
+
+    #[test]
+    fn extender_toma_lo_agregado_sin_reindexar() {
+        let t = grande();
+        let f = archivo(&t);
+        let mut p = abrir(&f, 4096);
+        p.esperar_indice().unwrap();
+        let antes = p.filas().unwrap();
+        let d = *p.dialecto();
+        crate::agregar::agregar_fila(f.path(), &["9001".into(), "Nueva, con coma".into(), "x".into(), "7".into()], &d).unwrap();
+        assert!(p.cambio_externo());
+        assert!(p.extender());
+        assert!(!p.cambio_externo());
+        assert_eq!(p.filas(), Some(antes + 1));
+        assert_eq!(p.celda(antes, 1), "Nueva, con coma");
+        // Igual que indexar el archivo de nuevo.
+        let mut q = abrir(&f, 4096);
+        q.esperar_indice().unwrap();
+        assert_eq!(p.indice.read().unwrap().marcas, q.indice.read().unwrap().marcas);
+        assert_eq!(q.celda(antes, 1), "Nueva, con coma");
+        // Si el archivo se achicó o cambió por dentro, no se extiende.
+        std::fs::write(f.path(), "a,b\n1,2\n").unwrap();
+        assert!(!p.extender());
     }
 
     fn abrir(f: &tempfile::NamedTempFile, bloque: u64) -> CsvPartes {

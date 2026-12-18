@@ -45,6 +45,32 @@ fn solo_dia(s: &str) -> &str {
     s.split(['T', ' ']).next().unwrap_or(s)
 }
 
+/// Fecha y hora de ahora (para los valores iniciales).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ahora {
+    pub fecha: (i32, u32, u32),
+    pub hora: (u32, u32, u32),
+}
+
+/// La hora que llevan las fechas de la columna: separada por espacio o `T`, con o sin segundos.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FormatoHora {
+    pub sep: char,
+    pub segundos: bool,
+}
+
+impl FormatoHora {
+    pub fn detectar(muestra: &[&str]) -> Option<FormatoHora> {
+        let v = muestra.iter().map(|v| v.trim()).find(|v| tipos::fecha(v).is_some())?;
+        let i = v.find(['T', ' '])?;
+        let hora = v[i + 1..].trim();
+        (!hora.is_empty()).then(|| FormatoHora { sep: v[i..].chars().next().unwrap_or(' '), segundos: hora.matches(':').count() >= 2 })
+    }
+    pub fn escribir(self, h: u32, m: u32, s: u32) -> String {
+        if self.segundos { format!("{}{h:02}:{m:02}:{s:02}", self.sep) } else { format!("{}{h:02}:{m:02}", self.sep) }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Campo {
     pub nombre: String,
@@ -52,6 +78,7 @@ pub struct Campo {
     pub sep: u8,
     pub valor: String,
     pub fecha: FormatoFecha,
+    pub hora: Option<FormatoHora>,
     /// Textos de verdadero y falso que usa la columna.
     pub si_no: (String, String),
     /// Valores distintos de la columna (hasta 50), del más usado al menos usado.
@@ -62,7 +89,7 @@ pub struct Campo {
 pub const MAX_OPCIONES: usize = 50;
 
 /// Un campo por columna. `muestra(c)` da hasta 1000 valores de la columna `c`.
-pub fn campos(encabezados: &[String], tipos: &TiposColumna, muestra: &mut dyn FnMut(usize) -> Vec<String>, hoy: (i32, u32, u32)) -> Vec<Campo> {
+pub fn campos(encabezados: &[String], tipos: &TiposColumna, muestra: &mut dyn FnMut(usize) -> Vec<String>, ahora: Ahora) -> Vec<Campo> {
     encabezados
         .iter()
         .enumerate()
@@ -76,10 +103,11 @@ pub fn campos(encabezados: &[String], tipos: &TiposColumna, muestra: &mut dyn Fn
                 sep: tipos.sep(i),
                 valor: String::new(),
                 fecha: FormatoFecha::detectar(&vs),
+                hora: FormatoHora::detectar(&vs),
                 si_no: si_no(&vs),
                 opciones: if tipo == Tipo::Texto { opciones(&vs) } else { vec![] },
             };
-            c.valor = inicial(&c, hoy);
+            c.valor = inicial(&c, ahora);
             c
         })
         .collect()
@@ -139,11 +167,51 @@ fn opciones(vs: &[&str]) -> Vec<String> {
 }
 
 /// El valor inicial de un campo (al abrir y después de confirmar).
-pub fn inicial(c: &Campo, hoy: (i32, u32, u32)) -> String {
+pub fn inicial(c: &Campo, ahora: Ahora) -> String {
     match c.tipo {
-        Tipo::Fecha => c.fecha.escribir(hoy.0, hoy.1, hoy.2),
+        Tipo::Fecha => {
+            let (a, m, d) = ahora.fecha;
+            let (h, mi, s) = ahora.hora;
+            c.fecha.escribir(a, m, d) + &c.hora.map(|f| f.escribir(h, mi, s)).unwrap_or_default()
+        }
         Tipo::Booleano => c.si_no.1.clone(),
         _ => String::new(),
+    }
+}
+
+/// La fecha elegida en el calendario, con la hora que ya tenía el valor (o 00:00 si la columna lleva hora).
+pub fn con_fecha(c: &Campo, f: (i32, u32, u32)) -> String {
+    let fecha = c.fecha.escribir(f.0, f.1, f.2);
+    let v = c.valor.trim();
+    match v.find(['T', ' ']) {
+        Some(i) if tipos::fecha(v).is_some() => fecha + &v[i..],
+        _ => fecha + &c.hora.map(|h| h.escribir(0, 0, 0)).unwrap_or_default(),
+    }
+}
+
+/// El valor siguiente de un sí/no al tocarlo: vacío o no → sí, sí → no. (Supr lo deja vacío.)
+pub fn siguiente_si_no(c: &Campo) -> String {
+    if c.valor == c.si_no.0 { c.si_no.1.clone() } else { c.si_no.0.clone() }
+}
+
+impl FormatoFecha {
+    /// ¿La fecha está escrita en este formato? (Lo que se agrega queda igual que el resto de la columna.)
+    fn coincide(self, v: &str) -> bool {
+        let dia = solo_dia(v.trim());
+        let (sep, anio_primero) = match self {
+            FormatoFecha::Iso(s) => (s, true),
+            FormatoFecha::DiaMesAnio(s) => (s, false),
+        };
+        let p: Vec<&str> = dia.split(sep).collect();
+        p.len() == 3 && if anio_primero { p[0].len() == 4 } else { p[2].len() == 4 }
+    }
+    fn plantilla(self) -> &'static str {
+        match self {
+            FormatoFecha::Iso('/') => "Usa el formato de la columna: aaaa/mm/dd",
+            FormatoFecha::Iso(_) => "Usa el formato de la columna: aaaa-mm-dd",
+            FormatoFecha::DiaMesAnio('-') => "Usa el formato de la columna: dd-mm-aaaa",
+            FormatoFecha::DiaMesAnio(_) => "Usa el formato de la columna: dd/mm/aaaa",
+        }
     }
 }
 
@@ -155,7 +223,11 @@ pub fn validar(c: &Campo) -> Result<(), &'static str> {
     match c.tipo {
         Tipo::Entero => if numero_escrito(v, c.sep, true) { Ok(()) } else { Err("Debe ser un número entero") },
         Tipo::Decimal => if numero_escrito(v, c.sep, false) { Ok(()) } else { Err("Debe ser un número") },
-        Tipo::Fecha => tipos::fecha(v).map(|_| ()).ok_or("Fecha no válida"),
+        Tipo::Fecha => match tipos::fecha(v) {
+            None => Err("Fecha no válida"),
+            Some(_) if !c.fecha.coincide(v) => Err(c.fecha.plantilla()),
+            Some(_) => Ok(()),
+        },
         _ => Ok(()),
     }
 }
@@ -202,13 +274,52 @@ pub fn sugerencias(c: &Campo) -> Vec<&str> {
 mod pruebas {
     use super::*;
 
+    const AHORA: Ahora = Ahora { fecha: (2026, 12, 17), hora: (8, 5, 9) };
+
+    #[test]
+    fn si_no_puede_quedar_vacio() {
+        let mut b = uno(Tipo::Booleano, b'.', &["true", "false"]);
+        b.valor = String::new();
+        assert_eq!(siguiente_si_no(&b), "true");
+        b.valor = "true".into();
+        assert_eq!(siguiente_si_no(&b), "false");
+        b.valor = "false".into();
+        assert_eq!(siguiente_si_no(&b), "true");
+        b.valor = String::new();
+        assert_eq!(validar(&b), Ok(()));
+    }
+
+    #[test]
+    fn fechas_con_hora_y_en_el_formato_de_la_columna() {
+        // La columna lleva hora: la fila nueva también (la de ahora), con o sin segundos según la columna.
+        assert_eq!(uno(Tipo::Fecha, b'.', &["2026-01-03 10:15"]).valor, "2026-12-17 08:05");
+        assert_eq!(uno(Tipo::Fecha, b'.', &["03/01/2026T10:15:30"]).valor, "17/12/2026T08:05:09");
+        // Elegir un día en el calendario conserva la hora escrita (o pone 00:00).
+        let mut c = uno(Tipo::Fecha, b'.', &["2026-01-03 10:15"]);
+        c.valor = "2026-01-01 23:40".into();
+        assert_eq!(con_fecha(&c, (2026, 2, 3)), "2026-02-03 23:40");
+        c.valor = String::new();
+        assert_eq!(con_fecha(&c, (2026, 2, 3)), "2026-02-03 00:00");
+        let sin_hora = uno(Tipo::Fecha, b'.', &["2026-01-03"]);
+        assert_eq!(con_fecha(&sin_hora, (2026, 2, 3)), "2026-02-03");
+        // Una fecha válida pero en otro formato que el de la columna no pasa.
+        let mut iso = uno(Tipo::Fecha, b'.', &["2026-01-03"]);
+        iso.valor = "17/12/2026".into();
+        assert_eq!(validar(&iso), Err("Usa el formato de la columna: aaaa-mm-dd"));
+        let mut dma = uno(Tipo::Fecha, b'.', &["03/01/2026"]);
+        dma.valor = "2026-12-17".into();
+        assert_eq!(validar(&dma), Err("Usa el formato de la columna: dd/mm/aaaa"));
+        dma.valor = "17/12/2026".into();
+        assert_eq!(validar(&dma), Ok(()));
+    }
+
     fn tipos_de(cols: &[(Tipo, u8)]) -> TiposColumna {
         TiposColumna { tipos: cols.iter().map(|c| c.0).collect(), seps: cols.iter().map(|c| c.1).collect() }
     }
 
     fn uno(tipo: Tipo, sep: u8, vals: &[&str]) -> Campo {
         let vals: Vec<String> = vals.iter().map(|s| s.to_string()).collect();
-        campos(&["c".to_string()], &tipos_de(&[(tipo, sep)]), &mut |_| vals.clone(), (2026, 12, 17)).remove(0)
+        campos(&["c".to_string()], &tipos_de(&[(tipo, sep)]), &mut |_| vals.clone(), AHORA).remove(0)
     }
 
     #[test]
@@ -297,7 +408,7 @@ mod pruebas {
     #[test]
     fn valores_o_primer_error() {
         let t = tipos_de(&[(Tipo::Texto, b'.'), (Tipo::Entero, b'.'), (Tipo::Fecha, b'.')]);
-        let mut cs = campos(&["a".into(), "n".into(), "f".into()], &t, &mut |_| vec![], (2026, 12, 17));
+        let mut cs = campos(&["a".into(), "n".into(), "f".into()], &t, &mut |_| vec![], AHORA);
         cs[0].valor = " Cali ".into();
         cs[1].valor = "x".into();
         assert_eq!(valores_para_agregar(&cs), Err((1, "Debe ser un número entero")));

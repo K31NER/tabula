@@ -80,19 +80,13 @@ impl App {
             self.avisar("Solo los CSV y TSV permiten agregar filas".into());
             return;
         }
-        let hoy = calendario::hoy();
-        let Some(d) = self.doc.as_mut() else { return };
-        let n = d.datos.r().columnas();
-        if n == 0 {
+        let ahora = calendario::ahora();
+        let hoy = ahora.fecha;
+        let Some(campos) = self.campos_de_la_tabla(ahora) else {
             self.avisar("La tabla no tiene columnas".into());
             return;
-        }
-        let encabezados: Vec<String> = (0..n).map(|c| d.datos.r().encabezado(c).to_string()).collect();
-        let filas = d.datos.filas().min(crate::tipos::TiposColumna::MUESTRA);
-        let tipos = d.tipos.clone();
-        let ruta = d.ruta.clone();
-        let fuente = d.datos.f();
-        let campos = formulario::campos(&encabezados, &tipos, &mut |c| (0..filas).map(|i| fuente.celda(i, c).into_owned()).collect(), hoy);
+        };
+        let Some(ruta) = self.doc.as_ref().map(|d| d.ruta.clone()) else { return };
         self.agregar = Some(ModoAgregar {
             ruta,
             campos,
@@ -130,7 +124,39 @@ impl App {
         let sigue = self.puede_agregar() && self.doc.as_ref().is_some_and(|d| d.ruta == m.ruta && d.datos.r().columnas() == m.campos.len());
         if !sigue {
             self.cerrar_agregar();
+            return;
         }
+        // Se abrió antes de que el archivo (por partes) tuviera tipos: cuando llegan, el formulario se rearma si
+        // todavía no se escribió nada.
+        let sin_tipos = m.campos.iter().all(|c| c.tipo == Tipo::Vacio);
+        let sin_escribir = m.campos.iter().all(|c| c.valor.is_empty()) && self.entrada.texto.is_empty();
+        let ya_hay = self.doc.as_ref().is_some_and(|d| (0..m.campos.len()).any(|c| d.tipos.tipo(c) != Tipo::Vacio));
+        if sin_tipos && sin_escribir && ya_hay {
+            if let Some(campos) = self.campos_de_la_tabla(calendario::ahora()) {
+                let activo = self.agregar.as_ref().map(|m| m.activo).unwrap_or(0);
+                if let Some(m) = self.agregar.as_mut() {
+                    m.campos = campos;
+                    m.activo = usize::MAX;
+                }
+                self.enfocar_campo(activo);
+            }
+        }
+    }
+
+    /// Un campo por columna de la tabla a la vista (`None` si no tiene columnas).
+    fn campos_de_la_tabla(&mut self, ahora: formulario::Ahora) -> Option<Vec<Campo>> {
+        let d = self.doc.as_mut()?;
+        let n = d.datos.r().columnas();
+        if n == 0 {
+            return None;
+        }
+        let encabezados: Vec<String> = (0..n).map(|c| d.datos.r().encabezado(c).to_string()).collect();
+        let filas = d.datos.filas().min(crate::tipos::TiposColumna::MUESTRA);
+        // Un archivo por partes recién abierto puede no tener los tipos: se detectan con lo ya indexado.
+        let sin_tipos = (0..n).all(|c| d.tipos.tipo(c) == Tipo::Vacio);
+        let tipos = if sin_tipos && filas > 0 { crate::tipos::TiposColumna::calcular(d.datos.f()) } else { d.tipos.clone() };
+        let fuente = d.datos.f();
+        Some(formulario::campos(&encabezados, &tipos, &mut |c| (0..filas).map(|i| fuente.celda(i, c).into_owned()).collect(), ahora))
     }
 
     /// Lo escrito en la entrada pasa al campo activo (los sí/no no se escriben).
@@ -197,7 +223,7 @@ impl App {
 
     fn alternar_si_no(&mut self, i: usize) {
         if let Some(c) = self.agregar.as_mut().and_then(|m| m.campos.get_mut(i)) {
-            c.valor = if c.valor == c.si_no.0 { c.si_no.1.clone() } else { c.si_no.0.clone() };
+            c.valor = formulario::siguiente_si_no(c);
         }
         self.repintar();
     }
@@ -205,6 +231,7 @@ impl App {
     fn abrir_calendario(&mut self, i: usize) {
         self.enfocar_campo(i);
         let Some(m) = self.agregar.as_mut() else { return };
+        m.hoy = calendario::hoy();
         let c = &m.campos[i];
         let elegido = c.fecha.leer(&c.valor).unwrap_or(m.hoy);
         m.calendario = Some(Calendario::nuevo(elegido, m.hoy));
@@ -214,7 +241,7 @@ impl App {
     fn elegir_fecha(&mut self, f: (i32, u32, u32)) {
         let Some(m) = self.agregar.as_mut() else { return };
         let c = &mut m.campos[m.activo];
-        c.valor = c.fecha.escribir(f.0, f.1, f.2);
+        c.valor = formulario::con_fecha(c, f);
         let v = c.valor.clone();
         m.calendario = None;
         self.entrada = Entrada::con(&v, true);
@@ -246,6 +273,13 @@ impl App {
         }
         if vk == VK_RETURN && ctrl {
             self.confirmar_agregar();
+            return true;
+        }
+        if matches!(vk, VK_DELETE | VK_BACK) && self.campo_activo().is_some_and(|c| c.tipo == Tipo::Booleano) {
+            if let Some(c) = self.agregar.as_mut().and_then(|m| m.campos.get_mut(m.activo)) {
+                c.valor.clear();
+            }
+            self.repintar();
             return true;
         }
         if calendario {
@@ -349,17 +383,36 @@ impl App {
         match agregar::agregar_fila(&ruta, &valores, &dialecto) {
             Err(e) => self.error_agregar(format!("No se pudo agregar la fila: {e}")),
             Ok(a) => {
-                self.releer_igual();
+                // Por partes: se indexa solo lo agregado (sin recorrer el archivo entero de nuevo).
+                let extendido = match self.doc.as_mut().map(|d| &mut d.datos) {
+                    Some(Datos::Partes(p)) => p.extender(),
+                    _ => false,
+                };
+                if extendido {
+                    if let Some(d) = self.doc.as_mut() {
+                        d.fecha = crate::guardar::fecha(&d.ruta);
+                        d.tam = std::fs::metadata(&d.ruta).map(|m| m.len()).unwrap_or(d.tam);
+                        d.refrescar_trabajo();
+                    }
+                    self.ejecutar_consulta();
+                } else {
+                    self.releer_igual();
+                }
                 // Con orden, filtro o búsqueda la fila puede estar en otro lugar u oculta: solo se avisa.
-                let a_la_vista = self.doc.as_ref().is_some_and(|d| d.consulta.vacia() && matches!(d.datos, Datos::Memoria(_)));
+                let a_la_vista = self.doc.as_ref().is_some_and(|d| d.consulta.vacia());
+                if let Some(n) = numero {
+                    self.resaltar = Some((n - 1, std::time::Instant::now()));
+                }
                 match numero {
                     Some(n) if a_la_vista => self.ir_a(&n.to_string()),
                     Some(n) => self.avisar(format!("Fila {n} agregada al final del archivo")),
                     None => self.avisar("Fila agregada al final del archivo".into()),
                 }
                 if let Some(m) = self.agregar.as_mut() {
+                    let ahora = calendario::ahora();
+                    m.hoy = ahora.fecha;
                     for c in m.campos.iter_mut() {
-                        c.valor = formulario::inicial(c, m.hoy);
+                        c.valor = formulario::inicial(c, ahora);
                     }
                     m.ultima = Some((a, numero));
                     m.error = None;
@@ -439,8 +492,10 @@ impl App {
             ZonaAgregar::Confirmar => self.confirmar_agregar(),
             ZonaAgregar::Limpiar => {
                 if let Some(m) = self.agregar.as_mut() {
+                    let ahora = calendario::ahora();
+                    m.hoy = ahora.fecha;
                     for c in m.campos.iter_mut() {
-                        c.valor = formulario::inicial(c, m.hoy);
+                        c.valor = formulario::inicial(c, ahora);
                     }
                     m.error = None;
                     m.activo = usize::MAX;
@@ -550,13 +605,20 @@ impl App {
                     let (sw, sh) = (38.0 * e, 20.0 * e);
                     let sy = by + (caja_h - sh) / 2.0;
                     let si = c.valor == c.si_no.0;
+                    let vacio = c.valor.is_empty();
                     pi.rect(x, sy, sw, sh, sh / 2.0, if si { t.acento } else { t.sup3 });
                     if es_activo {
                         pi.borde(x - 2.0 * e, sy - 2.0 * e, sw + 4.0 * e, sh + 4.0 * e, sh / 2.0 + 2.0 * e, 1.5 * e, con_alfa(t.acento, 150));
                     }
-                    let cx = if si { x + sw - sh / 2.0 } else { x + sh / 2.0 };
-                    pincel::circulo(pi.p, cx, sy + sh / 2.0, sh / 2.0 - 3.0 * e, [255, 255, 255, 255]);
-                    pi.texto(&c.valor, x + sw + 10.0 * e, by, caja_h, tam, 400, Fam::Sans, t.texto, 0.0, rec);
+                    // Vacío: la perilla al medio y apagada.
+                    let cx = if vacio { x + sw / 2.0 } else if si { x + sw - sh / 2.0 } else { x + sh / 2.0 };
+                    pincel::circulo(pi.p, cx, sy + sh / 2.0, sh / 2.0 - 3.0 * e, if vacio { t.tenue } else { [255, 255, 255, 255] });
+                    let (txt, color) = if vacio { ("vacío", t.tenue) } else { (c.valor.as_str(), t.texto) };
+                    let wt = pi.texto(txt, x + sw + 10.0 * e, by, caja_h, tam, 400, Fam::Sans, color, 0.0, rec);
+                    if es_activo {
+                        let ayuda = if vacio { "Espacio cambia" } else { "Espacio cambia · Supr vacía" };
+                        pi.texto(ayuda, x + sw + 22.0 * e + wt, by, caja_h, (11.0 * e).round(), 400, Fam::Sans, t.tenue, 0.0, rec);
+                    }
                     pi.zona(x, by, ancho, caja_h, Zona::Agregar(ZonaAgregar::SiNo(i)));
                 } else {
                     let fecha = c.tipo == Tipo::Fecha;

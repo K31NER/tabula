@@ -46,6 +46,8 @@ pub const WM_PRUEBA_TECLA: u32 = WM_APP + 9;
 const WM_INDICE: u32 = WM_APP + 2;
 /// Seleccionar más de esto para copiar pide confirmación.
 const TOPE_COPIAR: u64 = 100_000;
+/// Cuánto dura el resaltado de una fila recién agregada.
+pub const RESALTE: std::time::Duration = std::time::Duration::from_millis(1500);
 /// Vaciar más celdas que esto de una vez se rechaza (armaría millones de cambios en la ventana).
 const TOPE_VACIAR: u64 = 1_000_000;
 
@@ -346,6 +348,8 @@ pub struct App {
     pub abriendo_pestana: bool,
     /// El formulario para agregar filas (ver `modo_agregar.rs`).
     pub agregar: Option<crate::modo_agregar::ModoAgregar>,
+    /// Fila de datos recién agregada, que se resalta un momento.
+    pub resaltar: Option<(u64, Instant)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -595,6 +599,7 @@ fn iniciar(ruta: Option<PathBuf>, captura: Option<(PathBuf, Vista, (i32, i32))>)
             pos_pestana: 0,
             sig_id: 1,
             agregar: None,
+            resaltar: None,
             abriendo_pestana: false,
         };
         if let Some((_, v, _)) = &captura {
@@ -649,10 +654,21 @@ fn iniciar(ruta: Option<PathBuf>, captura: Option<(PathBuf, Vista, (i32, i32))>)
                         app.enfocar_campo(i);
                         app.entrada = Entrada::con(val, false);
                         app.guardar_entrada_agregar();
+                        // Los sí/no no se escriben: el valor va directo (vacío incluido).
+                        if let Some(c) = app.agregar.as_mut().and_then(|m| m.campos.get_mut(i)) {
+                            if c.tipo == crate::tipos::Tipo::Booleano {
+                                c.valor = val.to_string();
+                            }
+                        }
                     }
                 }
                 // TABULA_CAPTURA_CONFIRMAR=1 confirma la fila (y =2 además la deshace): solo para probar con copias.
                 if let Ok(c) = std::env::var("TABULA_CAPTURA_CONFIRMAR") {
+                    // Por partes: espera el índice, como cuando el usuario confirma un rato después de abrir.
+                    if let Some(Datos::Partes(p)) = app.doc.as_mut().map(|d| &mut d.datos) {
+                        let _ = p.esperar_indice();
+                        p.actualizar();
+                    }
                     app.confirmar_agregar();
                     if c == "2" {
                         app.deshacer_agregada();
@@ -946,7 +962,8 @@ unsafe extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
             Some(0)
         }
         WM_KEYDOWN | WM_SYSKEYDOWN => {
-            let hecho = con_app(|a| a.tecla(wp as u16)).unwrap_or(false);
+            // En modo captura el teclado no cuenta (lo que se escriba en otra ventana no debe colarse).
+            let hecho = con_app(|a| !a.sin_guardar && a.tecla(wp as u16)).unwrap_or(false);
             if hecho || msg == WM_KEYDOWN { Some(0) } else { None }
         }
         WM_PRUEBA_TECLA => {
@@ -958,7 +975,11 @@ unsafe extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
             Some(0)
         }
         WM_CHAR => {
-            con_app(|a| a.caracter(wp as u16));
+            con_app(|a| {
+                if !a.sin_guardar {
+                    a.caracter(wp as u16)
+                }
+            });
             Some(0)
         }
         WM_TIMER => {
@@ -2552,6 +2573,10 @@ impl App {
             T_PARPADEO => {
                 if self.foco != Foco::Tabla {
                     self.parpadeo = !self.parpadeo;
+                    self.repintar();
+                }
+                if self.resaltar.is_some_and(|(_, t)| t.elapsed() >= RESALTE) {
+                    self.resaltar = None;
                     self.repintar();
                 }
             }

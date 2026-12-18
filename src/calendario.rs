@@ -80,6 +80,14 @@ pub fn semanas(anio: i32, mes: u32) -> Vec<[Option<u32>; 7]> {
     v
 }
 
+/// Fecha y hora de ahora según el reloj de Windows.
+pub fn ahora() -> crate::formulario::Ahora {
+    let mut t: windows_sys::Win32::Foundation::SYSTEMTIME = unsafe { std::mem::zeroed() };
+    // SAFETY: SYSTEMTIME es solo enteros (todo ceros es válido) y GetLocalTime solo escribe en ella.
+    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
+    crate::formulario::Ahora { fecha: (t.wYear as i32, t.wMonth as u32, t.wDay as u32), hora: (t.wHour as u32, t.wMinute as u32, t.wSecond as u32) }
+}
+
 /// La fecha de hoy según el reloj de Windows.
 pub fn hoy() -> (i32, u32, u32) {
     // SAFETY: SYSTEMTIME es solo enteros (todo ceros es válido) y GetLocalTime solo escribe en ella.

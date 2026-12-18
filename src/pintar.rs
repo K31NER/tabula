@@ -264,7 +264,7 @@ impl App {
         let parpadeo = self.parpadeo;
         let todo = Recorte::de(0.0, 0.0, w, bh);
         // Botón «+» del modo Agregar: `None` si la tabla no admite agregar filas.
-        let agregar = if self.puede_agregar() { Some(self.agregar.is_some()) } else { None };
+        let agregar = self.doc.as_ref().map(|_| (self.puede_agregar(), self.agregar.is_some()));
         let (nombre, contador, estado, bloqueado, editable) = match self.doc.as_ref() {
             Some(d) => {
                 let filas = d.datos.filas();
@@ -310,10 +310,12 @@ impl App {
             x -= b + 4.0 * e;
             let (ic, c) = if !editable { ("candado", t.tenue) } else if bloqueado { ("candado", t.suave) } else { ("candado-abierto", t.acento) };
             pi.boton(ic, x, by, b, b, Zona::Candado, sobre == Some(Zona::Candado), !bloqueado, c);
-            if let Some(activo) = agregar {
+            if let Some((puede, activo)) = agregar {
+                // En Excel, Parquet y SQLite se ve apagado (al tocarlo explica por qué).
                 x -= b + 4.0 * e;
                 let z = Zona::Agregar(crate::modo_agregar::ZonaAgregar::Boton);
-                pi.boton("mas", x, by, b, b, z, sobre == Some(z), activo, if activo { t.acento } else { t.suave });
+                let color = if !puede { t.tenue } else if activo { t.acento } else { t.suave };
+                pi.boton("mas", x, by, b, b, z, puede && sobre == Some(z), activo, color);
             }
             // Selector de vista (segmentado).
             let seg = (30.0 * e).round();
@@ -726,6 +728,7 @@ impl App {
         let entrada = self.entrada.clone();
         let parpadeo = self.parpadeo;
         let sobre = self.sobre;
+        let resaltada = self.resaltar.filter(|(_, t)| t.elapsed() < crate::ventana::RESALTE).map(|(f, _)| f);
         let fmt = self.aj.formato_num;
         let alto_fila = self.alto_fila();
         let alto_enc = self.alto_encabezado();
@@ -772,6 +775,9 @@ impl App {
                     pi.rect_en(clip_x0, y, clip_x1 - clip_x0, g.alto_fila, t.cebra, rec_cuerpo);
                 }
                 let Some(r) = doc.fila_de(pos) else { continue };
+                if resaltada == Some(r) {
+                    pi.rect_en(clip_x0, y, clip_x1 - clip_x0, g.alto_fila, con_alfa(t.acento, 60), rec_cuerpo);
+                }
                 for &c in &rango_cols {
                     let x = g.x_col(c);
                     let w = g.anchos[c];

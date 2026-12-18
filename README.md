@@ -41,10 +41,11 @@ justo para ver los datos.
   medias. **Solo cambian las celdas que tocaste**: el delimitador, las comillas, la codificación y los saltos de
   línea quedan como estaban.
 - **Agregar filas** a un CSV o TSV con **Ctrl + N** o el botón **+**: el panel derecho muestra un formulario con un
-  campo por columna según su tipo. Los números se revisan al escribir, las fechas traen la de hoy y tienen
-  calendario (con meses y años), los sí/no son un interruptor y los textos con pocos valores los sugieren. Al
-  confirmar, la fila se escribe **al final del archivo** con su mismo formato, sin reescribirlo, y se puede deshacer
-  la última agregada.
+  campo por columna según su tipo. Los números se revisan al escribir, las fechas traen la de hoy (y la hora, si
+  la columna la lleva), en el formato de la columna y con calendario de meses y años; los sí/no son un interruptor
+  (Supr los deja vacíos) y los textos con pocos valores los sugieren. Al confirmar, la fila se escribe **al final
+  del archivo** con su mismo formato, sin reescribirlo (en archivos de GB también: solo se lee lo agregado), queda
+  resaltada un momento y se puede deshacer la última agregada.
 - **Bases SQLite** (`.db`, `.sqlite`, `.sqlite3`), solo para ver: cada tabla y vista es una pestaña al pie, con los
   mismos filtros, orden, búsqueda, estadísticas y «copiar como» que un CSV. Las tablas enormes no se cargan enteras
   (2 millones de filas abren en 0,2 s).
