@@ -189,6 +189,7 @@ impl App {
     }
 
     pub fn pintar(&mut self) {
+        self.revisar_agregar();
         self.zonas.clear();
         self.caja_expresion = None;
         let (w, h, e) = (self.w as f32, self.h as f32, self.e);
@@ -204,7 +205,12 @@ impl App {
             let area = Rect { x: 0.0, y, w: w - panel, h: (abajo - y).max(0.0) };
             self.pintar_tabla(area);
             if panel > 0.0 {
-                self.pintar_panel(Rect { x: w - panel, y, w: panel, h: abajo - y });
+                let r = Rect { x: w - panel, y, w: panel, h: abajo - y };
+                if self.agregar.is_some() {
+                    self.pintar_agregar(r);
+                } else {
+                    self.pintar_panel(r);
+                }
             }
             self.pintar_estado(abajo, w, h - abajo);
         } else {
@@ -257,6 +263,8 @@ impl App {
         let entrada = self.entrada.clone();
         let parpadeo = self.parpadeo;
         let todo = Recorte::de(0.0, 0.0, w, bh);
+        // Botón «+» del modo Agregar: `None` si la tabla no admite agregar filas.
+        let agregar = if self.puede_agregar() { Some(self.agregar.is_some()) } else { None };
         let (nombre, contador, estado, bloqueado, editable) = match self.doc.as_ref() {
             Some(d) => {
                 let filas = d.datos.filas();
@@ -302,6 +310,11 @@ impl App {
             x -= b + 4.0 * e;
             let (ic, c) = if !editable { ("candado", t.tenue) } else if bloqueado { ("candado", t.suave) } else { ("candado-abierto", t.acento) };
             pi.boton(ic, x, by, b, b, Zona::Candado, sobre == Some(Zona::Candado), !bloqueado, c);
+            if let Some(activo) = agregar {
+                x -= b + 4.0 * e;
+                let z = Zona::Agregar(crate::modo_agregar::ZonaAgregar::Boton);
+                pi.boton("mas", x, by, b, b, z, sobre == Some(z), activo, if activo { t.acento } else { t.suave });
+            }
             // Selector de vista (segmentado).
             let seg = (30.0 * e).round();
             let sw = seg * 3.0 + 6.0 * e;

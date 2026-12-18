@@ -714,7 +714,7 @@ pub const ATAJOS: &[(&str, &[(&str, &str)])] = &[
     ("Navegar", &[("Flechas", "Moverse por las celdas"), ("Re Pág / Av Pág", "Una pantalla arriba o abajo"), ("Inicio / Fin", "Primera o última columna"), ("Ctrl + Inicio / Fin", "Primera o última celda"), ("Ctrl + G", "Ir a una fila"), ("Alt + ← / →", "Página anterior o siguiente")]),
     ("Seleccionar", &[("Mayús + flechas", "Ampliar la selección"), ("Ctrl + A", "Seleccionar todo"), ("Ctrl + Espacio", "Toda la columna"), ("Mayús + Espacio", "Toda la fila"), ("Ctrl + C", "Copiar (TSV, para Excel)"), ("Ctrl + Mayús + C", "Copiar como Markdown, JSON o SQL")]),
     ("Datos", &[("Clic en encabezado", "Ordenar"), ("Ctrl + F", "Buscar en la tabla"), ("F3 / Mayús + F3", "Siguiente o anterior coincidencia"), ("Ctrl + Mayús + F", "Filtrar la columna actual"), ("Ctrl + Mayús + L", "Quitar todos los filtros"), ("Ctrl + I", "Panel de estadísticas")]),
-    ("Edición", &[("Ctrl + E", "Abrir o cerrar el candado"), ("Intro / F2", "Editar la celda"), ("Supr", "Vaciar las celdas"), ("Ctrl + Z / Ctrl + Y", "Deshacer y rehacer"), ("Esc", "Cancelar la edición")]),
+    ("Edición", &[("Ctrl + E", "Abrir o cerrar el candado"), ("Intro / F2", "Editar la celda"), ("Supr", "Vaciar las celdas"), ("Ctrl + Z / Ctrl + Y", "Deshacer y rehacer"), ("Esc", "Cancelar la edición"), ("Ctrl + N", "Agregar filas (CSV)"), ("Ctrl + Intro", "Confirmar la fila nueva")]),
     ("Ventana", &[("Doble clic en la barra", "Zoom justo"), ("Ctrl + 1 / 2 / 3", "Vista Minimal, Densa, Analista"), ("Ctrl + + / − / 0", "Tamaño del texto"), ("Ctrl + ,", "Ajustes"), ("F1", "Esta lista")]),
 ];
 

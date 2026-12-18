@@ -153,14 +153,26 @@ pub fn validar(c: &Campo) -> Result<(), &'static str> {
         return Ok(());
     }
     match c.tipo {
-        Tipo::Entero => match tipos::numero(v, c.sep) {
-            Some(n) if n.fract() == 0.0 => Ok(()),
-            _ => Err("Debe ser un número entero"),
-        },
+        Tipo::Entero => if entero_escrito(v) { Ok(()) } else { Err("Debe ser un número entero") },
         Tipo::Decimal => tipos::numero(v, c.sep).map(|_| ()).ok_or("Debe ser un número"),
         Tipo::Fecha => tipos::fecha(v).map(|_| ()).ok_or("Fecha no válida"),
         _ => Ok(()),
     }
+}
+
+/// Un entero con signo opcional y, si los tiene, separadores de miles (`.` o `,`) en grupos de a tres. En una
+/// columna de enteros no se sabe si `3,5` es decimal o miles: se rechaza.
+fn entero_escrito(v: &str) -> bool {
+    let v = v.strip_prefix(['-', '+']).unwrap_or(v).trim();
+    let Some(sep) = v.chars().find(|c| matches!(c, '.' | ',')) else { return !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit()) };
+    let grupos: Vec<&str> = v.split(sep).collect();
+    let digitos = |g: &str| !g.is_empty() && g.bytes().all(|b| b.is_ascii_digit());
+    grupos.iter().all(|g| digitos(g)) && grupos[0].len() <= 3 && grupos[1..].iter().all(|g| g.len() == 3)
+}
+
+/// Los valores listos para escribir, o el primer campo con error y su mensaje.
+pub fn valores_para_agregar(cs: &[Campo]) -> Result<Vec<String>, (usize, &'static str)> {
+    cs.iter().enumerate().map(|(i, c)| validar(c).map(|_| c.valor.clone()).map_err(|m| (i, m))).collect()
 }
 
 /// Opciones que empiezan por lo escrito (sin distinguir mayúsculas ni tildes), sin la idéntica; máximo 6.
@@ -211,6 +223,12 @@ mod pruebas {
         assert_eq!(validar(&e), Ok(()));
         e.valor = "".into();
         assert_eq!(validar(&e), Ok(()));
+        // Columna de enteros: la coma o el punto solo valen separando miles de a tres.
+        let mut e2 = uno(Tipo::Entero, b'.', &["10", "33"]);
+        for (v, ok) in [("3,5", false), ("1.18", false), ("1,184,000", true), ("1.184.000", true), ("-4", true), ("12", true), ("1,2345", false)] {
+            e2.valor = v.into();
+            assert_eq!(validar(&e2).is_ok(), ok, "{v}");
+        }
         let mut d = uno(Tipo::Decimal, b'.', &["1.5"]);
         d.valor = "abc".into();
         assert_eq!(validar(&d), Err("Debe ser un número"));
@@ -237,6 +255,18 @@ mod pruebas {
         assert!(uno(Tipo::Texto, b'.', &m).opciones.is_empty());
         // Números no ofrecen sugerencias.
         assert!(uno(Tipo::Entero, b'.', &["1", "2"]).opciones.is_empty());
+    }
+
+    #[test]
+    fn valores_o_primer_error() {
+        let t = tipos_de(&[(Tipo::Texto, b'.'), (Tipo::Entero, b'.'), (Tipo::Fecha, b'.')]);
+        let mut cs = campos(&["a".into(), "n".into(), "f".into()], &t, &mut |_| vec![], (2026, 12, 17));
+        cs[0].valor = " Cali ".into();
+        cs[1].valor = "x".into();
+        assert_eq!(valores_para_agregar(&cs), Err((1, "Debe ser un número entero")));
+        cs[1].valor = "7".into();
+        // Se guarda tal cual se escribió (sin recortar espacios).
+        assert_eq!(valores_para_agregar(&cs), Ok(vec![" Cali ".to_string(), "7".into(), "2026-12-17".into()]));
     }
 
     #[test]

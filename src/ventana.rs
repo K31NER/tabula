@@ -100,6 +100,8 @@ pub enum Zona {
     Sugerencia(usize),
     Pestana(usize),
     CerrarPestana(usize),
+    /// El modo Agregar (botón de la barra y formulario).
+    Agregar(crate::modo_agregar::ZonaAgregar),
     Vacio,
 }
 
@@ -113,6 +115,8 @@ pub enum Foco {
     FiltroContiene,
     FiltroMin,
     FiltroMax,
+    /// Un campo del formulario de agregar fila.
+    Agregar,
 }
 
 /// Texto editable de una línea con su cursor.
@@ -340,6 +344,8 @@ pub struct App {
     pub sig_id: u64,
     /// Mientras se abre un archivo en una pestaña nueva (para que la confirmación de archivos grandes lo sepa).
     pub abriendo_pestana: bool,
+    /// El formulario para agregar filas (ver `modo_agregar.rs`).
+    pub agregar: Option<crate::modo_agregar::ModoAgregar>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -588,6 +594,7 @@ fn iniciar(ruta: Option<PathBuf>, captura: Option<(PathBuf, Vista, (i32, i32))>)
             otras: Vec::new(),
             pos_pestana: 0,
             sig_id: 1,
+            agregar: None,
             abriendo_pestana: false,
         };
         if let Some((_, v, _)) = &captura {
@@ -628,6 +635,35 @@ fn iniciar(ruta: Option<PathBuf>, captura: Option<(PathBuf, Vista, (i32, i32))>)
             // TABULA_CAPTURA_HOJA=n: otra hoja de un Excel o tabla de una base SQLite.
             if let Some(n) = std::env::var("TABULA_CAPTURA_HOJA").ok().and_then(|v| v.parse::<usize>().ok()) {
                 app.cambiar_hoja(n);
+                app.pendientes.clear();
+            }
+            // TABULA_CAPTURA_AGREGAR="1" o "columna=valor;columna=valor": abre el modo Agregar (con esos valores;
+            // el último nombrado queda con el foco). TABULA_CAPTURA_CALENDARIO=1 abre el calendario del primer
+            // campo fecha.
+            if let Ok(v) = std::env::var("TABULA_CAPTURA_AGREGAR") {
+                app.alternar_agregar();
+                for par in v.split(';').filter(|p| p.contains('=')) {
+                    let (col, val) = par.split_once('=').unwrap_or_default();
+                    let i = app.agregar.as_ref().and_then(|m| m.campos.iter().position(|c| c.nombre == col));
+                    if let Some(i) = i {
+                        app.enfocar_campo(i);
+                        app.entrada = Entrada::con(val, false);
+                        app.guardar_entrada_agregar();
+                    }
+                }
+                // TABULA_CAPTURA_CONFIRMAR=1 confirma la fila (y =2 además la deshace): solo para probar con copias.
+                if let Ok(c) = std::env::var("TABULA_CAPTURA_CONFIRMAR") {
+                    app.confirmar_agregar();
+                    if c == "2" {
+                        app.deshacer_agregada();
+                    }
+                }
+                if std::env::var("TABULA_CAPTURA_CALENDARIO").is_ok() {
+                    let i = app.agregar.as_ref().and_then(|m| m.campos.iter().position(|c| c.tipo == crate::tipos::Tipo::Fecha));
+                    if let Some(i) = i {
+                        app.clic_agregar(crate::modo_agregar::ZonaAgregar::AbrirCalendario(i));
+                    }
+                }
                 app.pendientes.clear();
             }
             // TABULA_CAPTURA_FILTRO="texto": la barra de filtro con el foco y ese texto (para ver las sugerencias).
@@ -1788,7 +1824,7 @@ impl App {
     }
 
     pub fn panel_visible(&self) -> bool {
-        self.doc.is_some() && (self.aj.vista_actual().panel_estadisticas || self.panel_abierto)
+        self.doc.is_some() && (self.aj.vista_actual().panel_estadisticas || self.panel_abierto || self.agregar.is_some())
     }
 
     /// Alto de las barras entre la barra de título y la tabla (según la vista).
@@ -2073,6 +2109,14 @@ impl App {
             self.repintar();
             return true;
         }
+        if ctrl && vk == 0x4E /* N */ {
+            self.alternar_agregar();
+            return true;
+        }
+        if vk == VK_ESCAPE && self.foco == Foco::Tabla && self.agregar.is_some() {
+            self.cerrar_agregar();
+            return true;
+        }
         // Entradas de texto.
         if self.foco != Foco::Tabla {
             return self.tecla_entrada(vk, ctrl, mayus);
@@ -2273,6 +2317,9 @@ impl App {
     }
 
     fn tecla_entrada(&mut self, vk: u16, ctrl: bool, mayus: bool) -> bool {
+        if self.foco == Foco::Agregar && self.tecla_agregar(vk, ctrl, mayus) {
+            return true;
+        }
         if let Some(s) = self.sugerencias_expr() {
             let n = s.opciones.len();
             let escrito = !self.entrada.texto[s.reemplaza.clone()].trim_matches('"').is_empty();
@@ -2362,7 +2409,7 @@ impl App {
                         self.aplicar_filtro_ui();
                     }
                 }
-                Foco::Tabla => {}
+                Foco::Tabla | Foco::Agregar => {}
             },
             0x41 /* A */ if ctrl => self.entrada.todo = true,
             0x56 /* V */ if ctrl => {
@@ -2393,6 +2440,7 @@ impl App {
                     d.error_expr = None;
                 }
             }
+            Foco::Agregar => self.guardar_entrada_agregar(),
             _ => {}
         }
     }
@@ -2400,6 +2448,10 @@ impl App {
     fn caracter(&mut self, c: u16) {
         let Some(ch) = char::from_u32(c as u32) else { return };
         if ch.is_control() {
+            return;
+        }
+        if self.caracter_agregar(ch) {
+            self.repintar();
             return;
         }
         if self.foco == Foco::Tabla {
@@ -2577,7 +2629,15 @@ impl App {
             self.aceptar_sugerencia(i);
             return;
         }
-        if !matches!(z, Some(Zona::Buscar | Zona::Expresion | Zona::FiltroContiene | Zona::FiltroMin | Zona::FiltroMax)) {
+        if !matches!(z, Some(Zona::Buscar | Zona::Expresion | Zona::FiltroContiene | Zona::FiltroMin | Zona::FiltroMax | Zona::Agregar(_))) {
+            if self.foco == Foco::Agregar {
+                self.guardar_entrada_agregar();
+                self.foco = Foco::Tabla;
+                self.entrada = Entrada::default();
+            }
+            if let Some(m) = self.agregar.as_mut() {
+                m.calendario = None;
+            }
             match self.foco {
                 Foco::Celda { .. } => self.confirmar_celda(0, 0),
                 Foco::Buscar => {
@@ -2600,6 +2660,7 @@ impl App {
             Some(Zona::Cerrar) => self.pendientes.push(Orden::Cerrar),
             Some(Zona::Vista(v)) => self.cambiar_vista(v),
             Some(Zona::Candado) => self.alternar_candado(),
+            Some(Zona::Agregar(za)) => self.clic_agregar(za),
             Some(Zona::AbrirArchivo) => self.pendientes.push(Orden::Dialogo),
             Some(Zona::Pestana(k)) => self.cambiar_pestana(k),
             Some(Zona::CerrarPestana(k)) => self.cerrar_pestana(k),
@@ -2863,6 +2924,10 @@ impl App {
             return;
         }
         if let Some(z) = self.zona_en(x, y) {
+            if matches!(z, Zona::Agregar(_)) && self.agregar.is_some() {
+                self.rueda_agregar(d);
+                return;
+            }
             if matches!(z, Zona::FiltroValor(_) | Zona::FiltroFondo | Zona::FiltroTodos) {
                 if let Some(f) = self.doc.as_mut().and_then(|d| d.filtro.as_mut()) {
                     f.scroll = (f.scroll - d * 3.0).max(0.0);

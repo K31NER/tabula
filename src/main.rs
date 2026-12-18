@@ -22,6 +22,7 @@ mod guardar;
 mod instalar;
 mod lector_parquet;
 mod lector_sqlite;
+mod modo_agregar;
 mod iconos;
 mod letras;
 mod paneles;

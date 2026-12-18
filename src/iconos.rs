@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use tiny_skia::{Pixmap, PixmapPaint, Transform};
 
 /// (nombre, descripción, contenido del SVG en una caja de 24 × 24).
-pub const ICONOS: [(&str, &str, &str); 58] = [
+pub const ICONOS: [(&str, &str, &str); 60] = [
     ("candado", "Solo lectura", r#"<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2"/>"#),
     ("candado-abierto", "Edición", r#"<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 7.7-1.5M12 14.5v2"/>"#),
     ("borrar", "Quitar", r#"<circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/>"#),
@@ -32,6 +32,8 @@ pub const ICONOS: [(&str, &str, &str); 58] = [
     ("ir-a", "Ir a", r#"<path d="M4 12h13M12 6.5l5.5 5.5-5.5 5.5M20.5 5v14"/>"#),
     ("flecha", "Flecha", r#"<path d="M5 12h14M13 6l6 6-6 6"/>"#),
     ("chevron", "Desplegar", r#"<path d="m6.5 9.5 5.5 5.5 5.5-5.5"/>"#),
+    ("chevron-izq", "Anterior", r#"<path d="m14.5 6.5-5.5 5.5 5.5 5.5"/>"#),
+    ("chevron-der", "Siguiente", r#"<path d="m9.5 6.5 5.5 5.5-5.5 5.5"/>"#),
     ("congelar", "Congelar columnas", r#"<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15M5.8 12.5l1.4-1.4M5.8 16.5l1.4-1.4M5.8 9.5l1.4-1.4"/>"#),
     ("estadisticas", "Estadísticas", r#"<path d="M4 20h16M7 16.5V12M12 16.5V6.5M17 16.5v-7"/>"#),
     ("sigma", "Suma", r#"<path d="M17.5 5h-11l6 7-6 7h11"/>"#),
