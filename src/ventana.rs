@@ -496,6 +496,12 @@ fn iniciar(ruta: Option<PathBuf>, captura: Option<(PathBuf, Vista, (i32, i32))>)
                     d.sel = Seleccion::una(0, c);
                 }
             }
+            // Para capturar también los paneles: TABULA_CAPTURA_PANEL=ajustes|atajos.
+            match std::env::var("TABULA_CAPTURA_PANEL").as_deref() {
+                Ok("ajustes") => app.ajustes_abiertos = true,
+                Ok("atajos") => app.atajos_abiertos = true,
+                _ => {}
+            }
             APP.with(|a| *a.borrow_mut() = Some(app));
             // Espera los resultados del hilo de trabajo (estadísticas) hasta 3 s.
             let fin = Instant::now() + std::time::Duration::from_secs(3);

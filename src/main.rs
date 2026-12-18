@@ -16,6 +16,7 @@ mod excel;
 mod expresion;
 mod filas;
 mod guardar;
+mod instalar;
 mod lector_parquet;
 mod iconos;
 mod letras;
@@ -53,8 +54,8 @@ fn main() {
     }));
     let mut args = std::env::args_os().skip(1);
     match args.next() {
-        Some(a) if a == "--instalar" => todo!("instalar"),
-        Some(a) if a == "--desinstalar" => todo!("desinstalar"),
+        Some(a) if a == "--instalar" => instalar::instalar(),
+        Some(a) if a == "--desinstalar" => instalar::desinstalar(),
         // Oculto: dibuja la ventana a un PNG (capturas del README y pruebas). tabula --captura <tabla> <vista> <salida.png> [claro|oscuro]
         Some(a) if a == "--captura" => {
             let resto: Vec<String> = args.map(|x| x.to_string_lossy().into_owned()).collect();
