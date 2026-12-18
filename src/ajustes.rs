@@ -150,6 +150,8 @@ pub struct Ajustes {
     pub tam_inicial: (u32, u32),
     pub vistas: [AjustesVista; 3],
     pub ultimo_archivo: Option<PathBuf>,
+    /// Últimas tablas abiertas, la más reciente primero (pantalla de inicio).
+    pub recientes: Vec<PathBuf>,
 }
 
 impl Default for Ajustes {
@@ -165,11 +167,22 @@ impl Default for Ajustes {
             tam_inicial: (960, 600),
             vistas: Vista::TODAS.map(AjustesVista::de_fabrica),
             ultimo_archivo: None,
+            recientes: Vec::new(),
         }
     }
 }
 
 impl Ajustes {
+    pub const MAX_RECIENTES: usize = 8;
+
+    /// Pone `ruta` primera en los recientes (sin repetirla; Windows no distingue mayúsculas en las rutas).
+    pub fn agregar_reciente(&mut self, ruta: PathBuf) {
+        let clave = ruta.to_string_lossy().to_lowercase();
+        self.recientes.retain(|r| r.to_string_lossy().to_lowercase() != clave);
+        self.recientes.insert(0, ruta);
+        self.recientes.truncate(Self::MAX_RECIENTES);
+    }
+
     pub fn vista_actual(&self) -> &AjustesVista {
         &self.vistas[self.vista.indice()]
     }
@@ -187,7 +200,21 @@ impl Ajustes {
     }
 
     pub fn cargar() -> Ajustes {
-        std::fs::read_to_string(Self::ruta()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+        std::fs::read_to_string(Self::ruta()).ok().map(|s| Self::desde_json(&s)).unwrap_or_default()
+    }
+
+    /// Lee los ajustes y corrige valores fuera de rango (por si `ajustes.json` se editó a mano).
+    pub fn desde_json(s: &str) -> Ajustes {
+        let mut a: Ajustes = serde_json::from_str(s).unwrap_or_default();
+        if let Navegacion::Paginas(n) = a.navegacion {
+            a.navegacion = Navegacion::Paginas(n.max(1));
+        }
+        a.bloque_mib = a.bloque_mib.clamp(50, 100);
+        a.acento = a.acento.min(crate::tema::ACENTOS.len() - 1);
+        for v in &mut a.vistas {
+            v.tam_texto = v.tam_texto.clamp(9.0, 24.0);
+        }
+        a
     }
 
     pub fn guardar(&self) -> std::io::Result<()> {
@@ -202,6 +229,26 @@ impl Ajustes {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn recientes_sin_repetir_y_con_tope() {
+        let mut a = Ajustes::default();
+        for i in 0..12 {
+            a.agregar_reciente(PathBuf::from(format!(r"C:\d\t{i}.csv")));
+        }
+        a.agregar_reciente(PathBuf::from(r"C:\D\T5.CSV"));
+        assert_eq!(a.recientes.len(), Ajustes::MAX_RECIENTES);
+        assert_eq!(a.recientes[0], PathBuf::from(r"C:\D\T5.CSV"));
+        assert_eq!(a.recientes.iter().filter(|r| r.to_string_lossy().eq_ignore_ascii_case(r"C:\d\t5.csv")).count(), 1);
+        assert_eq!(a.recientes[1], PathBuf::from(r"C:\d\t11.csv"));
+    }
+
+    #[test]
+    fn paginas_cero_se_corrige_al_cargar() {
+        let a: Ajustes = Ajustes::desde_json(r#"{"navegacion":{"Paginas":0},"bloque_mib":7}"#);
+        assert_eq!(a.navegacion, Navegacion::Paginas(1));
+        assert_eq!(a.bloque_mib, 50);
+    }
 
     #[test]
     fn fabrica_por_vista() {

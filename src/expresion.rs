@@ -284,9 +284,115 @@ impl Expr {
     }
 }
 
+/// Sugerencias para la barra de filtro: qué parte del texto se reemplaza y las opciones (lo que se muestra, lo
+/// que se escribe).
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Sugerencias {
+    pub reemplaza: std::ops::Range<usize>,
+    pub opciones: Vec<(String, String)>,
+}
+
+const CORTE: &[u8] = b" \t\r\n()=!<>&|";
+const CONECTORES: [&str; 9] = ["y", "o", "no", "and", "or", "not", "&&", "||", "!"];
+const OPERADORES: [&str; 8] = ["=", "!=", ">", ">=", "<", "<=", "contiene", "vacío"];
+
+/// Lo que conviene escribir en la posición `cursor`: columnas donde va una columna, operadores después de una
+/// columna, y «y»/«o» después de un valor. Mientras se escribe un valor no sugiere nada.
+pub fn sugerir(texto: &str, cursor: usize, columnas: &[String]) -> Sugerencias {
+    let cursor = cursor.min(texto.len());
+    let antes = &texto[..cursor];
+    // La palabra a medio escribir (o una cadena entre comillas sin cerrar).
+    let comillas_abiertas = antes.matches('"').count() % 2 == 1;
+    let ini = if comillas_abiertas {
+        antes.rfind('"').unwrap_or(0)
+    } else {
+        antes.bytes().rposition(|b| CORTE.contains(&b) || b == b'"').map(|i| i + 1).unwrap_or(0)
+    };
+    let palabra = normalizar(antes[ini..].trim_start_matches('"'));
+    // El token anterior a esa palabra.
+    let previo = antes[..ini].trim_end();
+    #[derive(PartialEq)]
+    enum Lugar {
+        Columna,
+        Operador,
+        Conector,
+        Valor,
+    }
+    let lugar = if previo.is_empty() || previo.ends_with('(') {
+        Lugar::Columna
+    } else if previo.ends_with(['=', '<', '>']) {
+        Lugar::Valor
+    } else {
+        let ultimo = if previo.ends_with('"') {
+            let sin = &previo[..previo.len() - 1];
+            let a = sin.rfind('"').map(|i| i + 1).unwrap_or(0);
+            (sin[a..].to_string(), true)
+        } else {
+            let a = previo.bytes().rposition(|b| b == b' ' || b == b'(').map(|i| i + 1).unwrap_or(0);
+            (previo[a..].to_string(), false)
+        };
+        let n = normalizar(&ultimo.0);
+        let es_columna = columnas.iter().any(|c| normalizar(c) == n);
+        if !ultimo.1 && CONECTORES.contains(&n.as_str()) {
+            Lugar::Columna
+        } else if !ultimo.1 && (n == "contiene" || n == "contains") {
+            Lugar::Valor
+        } else if es_columna && !antes_hay_operador(previo, &ultimo.0) {
+            Lugar::Operador
+        } else {
+            Lugar::Conector
+        }
+    };
+    let filtrar = |o: &str| palabra.is_empty() || normalizar(o).starts_with(&palabra) || normalizar(o).contains(&palabra);
+    let opciones: Vec<(String, String)> = match lugar {
+        Lugar::Columna => columnas
+            .iter()
+            .filter(|c| filtrar(c))
+            .map(|c| {
+                let simple = !c.is_empty() && !c.bytes().any(|b| CORTE.contains(&b) || b == b'"');
+                (c.clone(), if simple { c.clone() } else { format!("\"{c}\"") })
+            })
+            .collect(),
+        Lugar::Operador => OPERADORES.iter().filter(|o| palabra.is_empty() || normalizar(o).starts_with(&palabra)).map(|o| (o.to_string(), o.to_string())).collect(),
+        Lugar::Conector => ["y", "o"].iter().filter(|o| palabra.is_empty() || o.starts_with(&palabra)).map(|o| (o.to_string(), o.to_string())).collect(),
+        Lugar::Valor => vec![],
+    };
+    Sugerencias { reemplaza: ini..cursor, opciones }
+}
+
+/// ¿La palabra `ultimo` (al final de `previo`) es un valor de una comparación ya escrita (`a = ciudad`)?
+fn antes_hay_operador(previo: &str, ultimo: &str) -> bool {
+    let resto = previo[..previo.len().saturating_sub(ultimo.len())].trim_end().trim_end_matches('"').trim_end();
+    resto.ends_with(['=', '<', '>']) || normalizar(resto).ends_with("contiene")
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    fn ins(t: &str) -> Vec<String> {
+        sugerir(t, t.len(), &cols()).opciones.into_iter().map(|o| o.1).collect()
+    }
+
+    #[test]
+    fn sugiere_columnas_operadores_y_conectores() {
+        // Al empezar: todas las columnas; los nombres con espacios van entre comillas.
+        assert_eq!(ins(""), vec!["monto", "ciudad", "notas", "\"fecha de pago\"", "a", "b"]);
+        // Escribiendo una columna (sin tildes ni mayúsculas importan).
+        assert_eq!(ins("CIU"), vec!["ciudad"]);
+        assert_eq!(ins("monto > 5 y fe"), vec!["\"fecha de pago\""]);
+        assert_eq!(ins("(no ciu"), vec!["ciudad"]);
+        // Después de una columna: operadores.
+        assert!(ins("ciudad ").contains(&"contiene".to_string()));
+        assert_eq!(ins("ciudad con"), vec!["contiene"]);
+        // Después de un valor: y / o.
+        assert_eq!(ins("ciudad = \"Cali\" "), vec!["y", "o"]);
+        // Escribiendo el valor: nada.
+        assert!(ins("ciudad = Ca").is_empty());
+        // Lo que se reemplaza es la palabra a medio escribir.
+        let s = sugerir("monto > 5 y fe", 14, &cols());
+        assert_eq!(s.reemplaza, 12..14);
+    }
 
     fn cols() -> Vec<String> {
         ["monto", "ciudad", "notas", "fecha de pago", "a", "b"].map(String::from).to_vec()

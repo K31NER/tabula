@@ -31,7 +31,8 @@ justo para ver los datos.
   - Clic en el encabezado para ordenar (orden natural, los vacíos al final).
   - Filtro por columna: contiene, rango para números y fechas, o lista de valores con casillas.
   - Búsqueda en toda la tabla.
-  - Filtro escrito: `monto > 100000 y ciudad = "Cali"`.
+  - Filtro escrito: `monto > 100000 y ciudad = "Cali"`. Mientras escribes, sugiere las columnas del archivo, los
+    operadores y los conectores (Tab o Intro para aceptar).
 - **Estadísticas**: tipo detectado, vacías, únicos, mínimo, máximo, media, mediana, desviación, distribución y
   valores más frecuentes. La suma y el promedio de la selección aparecen en la barra de estado.
 - **Copiar como**: TSV (se pega directo en Excel), Markdown, JSON o `INSERT` de SQL.
@@ -41,6 +42,7 @@ justo para ver los datos.
   línea quedan como estaban.
 - **Excel y Parquet**, solo para ver: se abren desde Tabula (Ctrl + O o arrastrando el archivo). Si un Excel tiene
   varias hojas, aparecen pestañas.
+- **Pantalla de inicio** con un botón para buscar el archivo y la lista de tablas recientes.
 - Sigue el tema claro u oscuro de Windows y ofrece 8 colores de acento. Si otro programa cambia el archivo, la tabla
   se actualiza al volver a la ventana.
 
@@ -80,6 +82,7 @@ justo para ver los datos.
 | F3 / Mayús + F3 | Siguiente o anterior coincidencia |
 | Ctrl + Mayús + F | Filtrar la columna actual |
 | Ctrl + Mayús + L | Quitar todos los filtros |
+| Tab / ↑ ↓ (en el filtro escrito) | Aceptar o elegir una sugerencia |
 | Ctrl + I | Panel de estadísticas |
 | **Edición** | |
 | Ctrl + E | Abrir o cerrar el candado |

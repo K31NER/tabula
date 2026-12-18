@@ -68,6 +68,14 @@ impl Visibles {
             Visibles::Lista(v) => v.get(i as usize).copied(),
         }
     }
+
+    /// Como `fila`, pero `None` si la posición pasa las `filas` de la tabla (p. ej. un archivo con solo encabezado).
+    pub fn fila_en(&self, i: u64, filas: u64) -> Option<u64> {
+        if i >= self.total(filas) {
+            return None;
+        }
+        self.fila(i)
+    }
 }
 
 pub struct Contexto<'a> {
@@ -379,6 +387,14 @@ pub fn valores_distintos(f: &mut dyn Fuente, col: usize, tope: usize) -> Option<
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn fila_fuera_de_la_tabla_no_existe() {
+        assert_eq!(Visibles::Todas.fila_en(0, 0), None);
+        assert_eq!(Visibles::Todas.fila_en(2, 3), Some(2));
+        assert_eq!(Visibles::Todas.fila_en(3, 3), None);
+        assert_eq!(Visibles::Lista(vec![5, 9]).fila_en(1, 100), Some(9));
+    }
     use crate::csv_memoria::CsvMemoria;
     use crate::dialecto::detectar;
 

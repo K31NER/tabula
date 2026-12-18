@@ -447,6 +447,7 @@ pub fn pintar_ajustes(app: &mut App) {
     let limite = ram::limite(aj.limite_memoria, ram_total);
     let scroll = app.scroll_ajustes;
     let v: AjustesVista = aj.vista_actual().clone();
+    let desde_zona = app.zonas.len();
     let mut pi = app.pincel();
     pi.zona(cx, cy, cw, ch, Zona::AjustesFondo);
     let rec = Recorte::de(cx, cy, cw, ch);
@@ -466,6 +467,10 @@ pub fn pintar_ajustes(app: &mut App) {
     let lab_w = 190.0 * e;
     let ctrl_x = cx + pad + lab_w;
     let ctrl_w = cw - 2.0 * pad - lab_w;
+    // Lo que no se recorta solo (interruptores, círculos, deslizador) se dibuja únicamente si cabe entero en la
+    // parte visible; si no, se saldría del recuadro al desplazar.
+    let (vis0, vis1) = (cuerpo.y0 as f32, cuerpo.y1 as f32);
+    let cabe = move |y0: f32, y1: f32| y0 >= vis0 && y1 <= vis1;
 
     let titulo = |pi: &mut crate::pintar::Pincel, y: &mut f32, s: &str| {
         *y += 6.0 * e;
@@ -505,7 +510,7 @@ pub fn pintar_ajustes(app: &mut App) {
         let (sw, sh) = (38.0 * e, 22.0 * e);
         let sx = cx + cw - pad - sw;
         let sy = y + (fila - sh) / 2.0;
-        if sy + sh > cuerpo.y0 as f32 && sy < cuerpo.y1 as f32 {
+        if cabe(sy, sy + sh) {
             pi.rect(sx, sy, sw, sh, sh / 2.0, if on { t.acento } else { t.sup3 });
             let r = sh / 2.0 - 3.0 * e;
             pincel::circulo(pi.p, if on { sx + sw - sh / 2.0 } else { sx + sh / 2.0 }, sy + sh / 2.0, r, [255, 255, 255, 255]);
@@ -525,7 +530,7 @@ pub fn pintar_ajustes(app: &mut App) {
     for (i, (_, claro, oscuro)) in ACENTOS.iter().enumerate() {
         let px = ctrl_x + r + i as f32 * (ctrl_w - 2.0 * r) / 7.0;
         let py = y + fila / 2.0;
-        if py > cuerpo.y0 as f32 && py < cuerpo.y1 as f32 {
+        if cabe(py - r - 4.0 * e, py + r + 4.0 * e) {
             if i == aj.acento {
                 pincel::circulo(pi.p, px, py, r + 3.5 * e, t.texto);
                 pincel::circulo(pi.p, px, py, r + 1.5 * e, t.panel);
@@ -636,7 +641,7 @@ pub fn pintar_ajustes(app: &mut App) {
         let sy = y + fila - 6.0 * e;
         let k = posicion_memoria(limite, tope);
         let kr = posicion_memoria(recom, tope);
-        if sy > cuerpo.y0 as f32 && sy < cuerpo.y1 as f32 {
+        if cabe(sy - 9.0 * e, sy + 9.0 * e) {
             pi.rect(sx, sy - 2.0 * e, sw, 4.0 * e, 2.0 * e, t.sup3);
             pi.rect(sx, sy - 2.0 * e, sw * k, 4.0 * e, 2.0 * e, t.acento);
             pi.rect(sx + sw * kr - e, sy - 7.0 * e, 2.0 * e, 14.0 * e, 0.0, con_alfa(t.texto, 120));
@@ -666,6 +671,24 @@ pub fn pintar_ajustes(app: &mut App) {
     etiqueta(&mut pi, y, "Bloque de lectura", Some("Para archivos por partes"));
     segmentos(&mut pi, y, &[("50 MB", Accion::Bloque(50), aj.bloque_mib == 50), ("64 MB", Accion::Bloque(64), aj.bloque_mib == 64), ("80 MB", Accion::Bloque(80), aj.bloque_mib == 80), ("100 MB", Accion::Bloque(100), aj.bloque_mib == 100)]);
     y += fila + 20.0 * e;
+    // Las zonas de clic de los controles se recortan a la parte visible del recuadro.
+    let (v0, v1) = (cuerpo.y0 as f32, cuerpo.y1 as f32);
+    drop(pi);
+    app.zonas = std::mem::take(&mut app.zonas)
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, (mut r, z))| {
+            if i >= desde_zona && matches!(z, Zona::Ajuste(_)) {
+                let (a, b) = (r.y.max(v0), (r.y + r.h).min(v1));
+                if b <= a {
+                    return None;
+                }
+                r.y = a;
+                r.h = b - a;
+            }
+            Some((r, z))
+        })
+        .collect();
     let total = y + scroll - (cy + cab);
     let visible = ch - cab;
     // Acota el scroll al contenido.

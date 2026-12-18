@@ -45,6 +45,8 @@ pub const WM_PRUEBA_TECLA: u32 = WM_APP + 9;
 const WM_INDICE: u32 = WM_APP + 2;
 /// Seleccionar más de esto para copiar pide confirmación.
 const TOPE_COPIAR: u64 = 100_000;
+/// Vaciar más celdas que esto de una vez se rechaza (armaría millones de cambios en la ventana).
+const TOPE_VACIAR: u64 = 1_000_000;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Zona {
@@ -89,6 +91,11 @@ pub enum Zona {
     AjustesFondo,
     AjustesCerrar,
     AyudaFondo,
+    /// Abre el explorador para buscar una tabla (pantalla de inicio y barra de título).
+    AbrirArchivo,
+    Reciente(usize),
+    /// Una sugerencia de la barra de filtro.
+    Sugerencia(usize),
     Vacio,
 }
 
@@ -219,6 +226,8 @@ pub struct Doc {
     pub expresion: Entrada,
     pub error_expr: Option<expresion::ErrorExpr>,
     pub filtro: Option<crate::paneles::FiltroUi>,
+    /// Copia en `recuperadas` del último guardado que falló (se actualiza esa misma mientras siga fallando).
+    pub copia_fallida: Option<PathBuf>,
 }
 
 impl Doc {
@@ -242,7 +251,7 @@ impl Doc {
     }
     /// Fila de datos en la posición `p` (absoluta, dentro de las visibles).
     pub fn fila_de(&self, p: u64) -> Option<u64> {
-        self.visibles.fila(p)
+        self.visibles.fila_en(p, self.datos.filas())
     }
     /// Valor que se muestra: el editado o el del archivo.
     pub fn valor(&mut self, fila: u64, col: usize) -> String {
@@ -275,6 +284,8 @@ pub enum Orden {
     NuevaVentana(PathBuf),
     Titulo(String),
     Copiar { texto: String, filas: u64 },
+    /// Pregunta antes de abrir un Excel o Parquet más grande que el límite (fuera del préstamo de la `App`).
+    ConfirmarAbrir { ruta: PathBuf, pregunta: String },
 }
 
 pub struct App {
@@ -308,6 +319,9 @@ pub struct App {
     pub scroll_ajustes: f32,
     /// Modo captura: no toca `ajustes.json`.
     pub sin_guardar: bool,
+    /// Sugerencia marcada en la barra de filtro, y dónde está el campo (para dibujar la lista debajo).
+    pub sug_sel: usize,
+    pub caja_expresion: Option<Rect>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -390,8 +404,8 @@ pub fn correr(ruta: Option<PathBuf>) {
 }
 
 /// Abre `tabla` sin mostrar la ventana, la dibuja a 1180 × 694 en la `vista` pedida y la guarda en `salida`.
-pub fn capturar(tabla: PathBuf, vista: Vista, salida: PathBuf) {
-    iniciar(Some(tabla), Some((salida, vista, (1180, 694))));
+pub fn capturar(tabla: Option<PathBuf>, vista: Vista, salida: PathBuf) {
+    iniciar(tabla, Some((salida, vista, (1180, 694))));
 }
 
 fn iniciar(ruta: Option<PathBuf>, captura: Option<(PathBuf, Vista, (i32, i32))>) {
@@ -481,6 +495,8 @@ fn iniciar(ruta: Option<PathBuf>, captura: Option<(PathBuf, Vista, (i32, i32))>)
             ultimo_clic: (Instant::now(), -100.0, -100.0),
             scroll_ajustes: 0.0,
             sin_guardar: captura.is_some(),
+            sug_sel: 0,
+            caja_expresion: None,
         };
         if let Some((_, v, _)) = &captura {
             app.aj.vista = *v;
@@ -508,6 +524,11 @@ fn iniciar(ruta: Option<PathBuf>, captura: Option<(PathBuf, Vista, (i32, i32))>)
                 Ok("ajustes") => app.ajustes_abiertos = true,
                 Ok("atajos") => app.atajos_abiertos = true,
                 _ => {}
+            }
+            // TABULA_CAPTURA_FILTRO="texto": la barra de filtro con el foco y ese texto (para ver las sugerencias).
+            if let Ok(t) = std::env::var("TABULA_CAPTURA_FILTRO") {
+                app.foco = Foco::Expresion;
+                app.entrada = Entrada::con(&t, false);
             }
             APP.with(|a| *a.borrow_mut() = Some(app));
             // Espera los resultados del hilo de trabajo (estadísticas) hasta 3 s.
@@ -624,6 +645,11 @@ fn ejecutar(hwnd: HWND, o: Orden) {
             }
             Orden::Titulo(t) => {
                 SetWindowTextW(hwnd, ancho(&t).as_ptr());
+            }
+            Orden::ConfirmarAbrir { ruta, pregunta } => {
+                if preguntar(hwnd, &pregunta) {
+                    con_app(|a| a.abrir_con(&ruta, true));
+                }
             }
             Orden::Copiar { texto, filas } => {
                 if filas <= TOPE_COPIAR || preguntar(hwnd, &format!("Vas a copiar {filas} filas. Puede tardar y ocupar bastante memoria. ¿Copiar igual?")) {
@@ -815,8 +841,9 @@ unsafe extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
             Some(0)
         }
         WM_CLOSE => {
+            // Si la App está ocupada (no debería: los diálogos se muestran fuera de ella), se ignora el pedido en
+            // vez de reenviarlo en bucle; se puede cerrar otra vez.
             if APP.with(|a| a.try_borrow_mut().is_err()) {
-                unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
                 return 0;
             }
             // Los avisos de lo que pasó al guardar se muestran antes de cerrar (después ya no hay ventana).
@@ -926,15 +953,22 @@ impl App {
     }
 
     pub fn abrir(&mut self, ruta: &Path) {
+        self.abrir_con(ruta, false);
+    }
+
+    /// `confirmado`: el usuario ya aceptó abrir un Excel o Parquet más grande que el límite.
+    pub fn abrir_con(&mut self, ruta: &Path, confirmado: bool) {
         let ruta = std::path::absolute(ruta).unwrap_or_else(|_| ruta.to_path_buf());
         let limite = ram::limite(self.aj.limite_memoria, ram::ram_total());
         if es_excel(&ruta) || es_parquet(&ruta) {
             let peso = if es_excel(&ruta) { excel::peso_estimado(&ruta) } else { lector_parquet::peso_estimado(&ruta) };
-            if peso > limite && !preguntar(self.hwnd, &format!(
-                "Este archivo ocupará cerca de {} en memoria, más que tu límite ({}). Excel y Parquet se abren enteros.\n\n¿Abrir igual?",
-                tam_legible(peso),
-                tam_legible(limite)
-            )) {
+            if peso > limite && !confirmado {
+                let pregunta = format!(
+                    "Este archivo ocupará cerca de {} en memoria, más que tu límite ({}). Excel y Parquet se abren enteros.\n\n¿Abrir igual?",
+                    tam_legible(peso),
+                    tam_legible(limite)
+                );
+                self.pendientes.push(Orden::ConfirmarAbrir { ruta, pregunta });
                 return;
             }
         }
@@ -995,11 +1029,13 @@ impl App {
             expresion: Entrada::default(),
             error_expr: None,
             filtro: None,
+            copia_fallida: None,
         });
         self.foco = Foco::Tabla;
         self.medir_columnas();
         self.pedir_perfil(false);
         self.aj.ultimo_archivo = Some(ruta.clone());
+        self.aj.agregar_reciente(ruta.clone());
         self.guardar_ajustes();
         let nombre = ruta.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         self.pendientes.push(Orden::Titulo(format!("{nombre} — Tabula")));
@@ -1206,7 +1242,7 @@ impl App {
         let r = match &mut d.datos {
             Datos::Memoria(m) => {
                 let bytes = guardar::bytes_memoria(m, &d.ediciones);
-                match guardar::guardar_o_recuperar(&ruta, &bytes, &guardar::carpeta_recuperadas()) {
+                match guardar::guardar_o_recuperar_en(&ruta, &bytes, &guardar::carpeta_recuperadas(), d.copia_fallida.as_deref()) {
                     Ok(()) => {
                         *m = CsvMemoria::desde_bytes(bytes, *m.dialecto());
                         if let Ok(l) = m.otro_lector() {
@@ -1254,17 +1290,22 @@ impl App {
                 d.fecha = guardar::fecha(&ruta);
                 d.tam = std::fs::metadata(&ruta).map(|m| m.len()).unwrap_or(d.tam);
                 d.error_guardar = None;
+                d.copia_fallida = None;
                 self.repintar();
                 None
             }
             Err(e) => {
+                // Mientras siga fallando (p. ej. Excel lo tiene abierto), se avisa una sola vez; la barra de título
+                // sigue mostrando el error y la copia se mantiene al día.
+                let ya_avisado = d.copia_fallida.is_some() && e.copia == d.copia_fallida;
+                d.copia_fallida = e.copia.clone();
                 let msg = match &e.copia {
                     Some(c) => format!("No se pudo guardar ({}). Lo editado quedó en:\n{}", e.error, c.display()),
                     None => format!("No se pudo guardar: {}", e.error),
                 };
                 d.error_guardar = Some(e.error.to_string());
                 self.repintar();
-                Some(msg)
+                if ya_avisado { None } else { Some(msg) }
             }
         }
     }
@@ -1456,6 +1497,42 @@ impl App {
         (w, h)
     }
 
+    /// Sugerencias para lo que se escribe en la barra de filtro (`None` si no hay nada que sugerir).
+    pub fn sugerencias_expr(&self) -> Option<expresion::Sugerencias> {
+        if self.foco != Foco::Expresion {
+            return None;
+        }
+        let d = self.doc.as_ref()?;
+        let cols: Vec<String> = (0..d.datos.r().columnas()).map(|c| d.datos.r().encabezado(c).to_string()).collect();
+        let s = expresion::sugerir(&self.entrada.texto, self.entrada.cursor, &cols);
+        let escrito = &self.entrada.texto[s.reemplaza.clone()];
+        // Si lo escrito ya es exactamente la única opción, no hace falta la lista.
+        if s.opciones.is_empty() || (s.opciones.len() == 1 && s.opciones[0].1 == escrito) {
+            return None;
+        }
+        Some(s)
+    }
+
+    /// Escribe la sugerencia `i` en lugar de la palabra a medio escribir.
+    pub fn aceptar_sugerencia(&mut self, i: usize) {
+        let Some(s) = self.sugerencias_expr() else { return };
+        let Some((_, ins)) = s.opciones.get(i.min(s.opciones.len() - 1)) else { return };
+        let mut t = self.entrada.texto.clone();
+        let fin = s.reemplaza.end;
+        let sigue_espacio = t[fin..].starts_with(' ');
+        t.replace_range(s.reemplaza.clone(), &if sigue_espacio { ins.clone() } else { format!("{ins} ") });
+        let cursor = s.reemplaza.start + ins.len() + 1;
+        self.entrada = Entrada { cursor: cursor.min(t.len()), texto: t, todo: false };
+        self.sug_sel = 0;
+        self.entrada_cambio();
+        self.repintar();
+    }
+
+    /// Recientes que todavía existen (los que se borraron o movieron no se muestran).
+    pub fn recientes_existentes(&self) -> Vec<PathBuf> {
+        self.aj.recientes.iter().filter(|r| r.exists()).take(6).cloned().collect()
+    }
+
     pub fn panel_visible(&self) -> bool {
         self.doc.is_some() && (self.aj.vista_actual().panel_estadisticas || self.panel_abierto)
     }
@@ -1555,7 +1632,7 @@ impl App {
         };
         let col = col.unwrap_or(d.sel.cursor.1).min(d.datos.r().columnas().saturating_sub(1));
         if let Navegacion::Paginas(n) = self.aj.navegacion {
-            d.pagina = pos / n as u64;
+            d.pagina = pos / n.max(1) as u64;
         }
         d.sel = Seleccion::una(pos, col);
         let r = d.rango_pagina(self.aj.navegacion);
@@ -1681,6 +1758,10 @@ impl App {
     fn vaciar_seleccion(&mut self) {
         let Some(d) = self.doc.as_mut() else { return };
         if d.bloqueado || !d.datos.r().editable() {
+            return;
+        }
+        if d.sel.celdas() > TOPE_VACIAR {
+            self.avisar("Son demasiadas celdas para vaciar de una vez (máximo 1.000.000)".into());
             return;
         }
         let (fr, cr) = d.sel.rango();
@@ -1928,6 +2009,31 @@ impl App {
     }
 
     fn tecla_entrada(&mut self, vk: u16, ctrl: bool, mayus: bool) -> bool {
+        if let Some(s) = self.sugerencias_expr() {
+            let n = s.opciones.len();
+            let escrito = !self.entrada.texto[s.reemplaza.clone()].trim_matches('"').is_empty();
+            match vk {
+                VK_DOWN => {
+                    self.sug_sel = (self.sug_sel + 1) % n;
+                    self.repintar();
+                    return true;
+                }
+                VK_UP => {
+                    self.sug_sel = (self.sug_sel + n - 1) % n;
+                    self.repintar();
+                    return true;
+                }
+                VK_TAB => {
+                    self.aceptar_sugerencia(self.sug_sel);
+                    return true;
+                }
+                VK_RETURN if escrito => {
+                    self.aceptar_sugerencia(self.sug_sel);
+                    return true;
+                }
+                _ => {}
+            }
+        }
         match vk {
             VK_LEFT => self.entrada.mover(-1),
             VK_RIGHT => self.entrada.mover(1),
@@ -2017,6 +2123,7 @@ impl App {
             Foco::Buscar => self.aplicar_busqueda(),
             Foco::FiltroContiene | Foco::FiltroMin | Foco::FiltroMax => self.copiar_entrada_a_filtro(),
             Foco::Expresion => {
+                self.sug_sel = 0;
                 if let Some(d) = self.doc.as_mut() {
                     d.expresion = self.entrada.clone();
                     d.error_expr = None;
@@ -2062,7 +2169,7 @@ impl App {
         d.sel = Seleccion::una(nf, col);
         let rp = d.rango_pagina(self.aj.navegacion);
         if let Navegacion::Paginas(n) = self.aj.navegacion {
-            d.pagina = nf / n as u64;
+            d.pagina = nf / n.max(1) as u64;
         }
         let rp2 = d.rango_pagina(self.aj.navegacion);
         let _ = rp;
@@ -2202,6 +2309,10 @@ impl App {
     fn presionar(&mut self, x: f32, y: f32, doble: bool) {
         let z = self.zona_en(x, y);
         // Clic fuera de una entrada la cierra.
+        if let Some(Zona::Sugerencia(i)) = z {
+            self.aceptar_sugerencia(i);
+            return;
+        }
         if !matches!(z, Some(Zona::Buscar | Zona::Expresion | Zona::FiltroContiene | Zona::FiltroMin | Zona::FiltroMax)) {
             match self.foco {
                 Foco::Celda { .. } => self.confirmar_celda(0, 0),
@@ -2225,6 +2336,12 @@ impl App {
             Some(Zona::Cerrar) => self.pendientes.push(Orden::Cerrar),
             Some(Zona::Vista(v)) => self.cambiar_vista(v),
             Some(Zona::Candado) => self.alternar_candado(),
+            Some(Zona::AbrirArchivo) => self.pendientes.push(Orden::Dialogo),
+            Some(Zona::Reciente(i)) => {
+                if let Some(r) = self.recientes_existentes().get(i).cloned() {
+                    self.abrir(&r);
+                }
+            }
             Some(Zona::Ajustes) => {
                 self.ajustes_abiertos = !self.ajustes_abiertos;
                 self.scroll_ajustes = 0.0;

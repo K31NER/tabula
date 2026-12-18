@@ -232,11 +232,25 @@ pub fn ruta_temporal(ruta: &Path) -> PathBuf {
     PathBuf::from(t)
 }
 
-/// Cambia `temporal` por `ruta` y no vuelve hasta que está en el disco.
+/// Cambia `temporal` por `ruta` y no vuelve hasta que está en el disco. Con `ReplaceFileW` el archivo conserva su
+/// fecha de creación, sus atributos, flujos alternos y permisos; si `ruta` no existe, se mueve sin más.
 pub fn reemplazar(temporal: &Path, ruta: &Path) -> io::Result<()> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH};
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, ReplaceFileW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, REPLACEFILE_IGNORE_ACL_ERRORS, REPLACEFILE_IGNORE_MERGE_ERRORS};
     let w = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
+    if ruta.exists() {
+        let ok = unsafe {
+            ReplaceFileW(w(ruta).as_ptr(), w(temporal).as_ptr(), std::ptr::null(), REPLACEFILE_IGNORE_MERGE_ERRORS | REPLACEFILE_IGNORE_ACL_ERRORS, std::ptr::null(), std::ptr::null())
+        };
+        if ok == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // Que el cambio de nombre llegue al disco (lo que hacía MOVEFILE_WRITE_THROUGH).
+        if let Ok(f) = std::fs::File::options().read(true).open(ruta) {
+            let _ = f.sync_all();
+        }
+        return Ok(());
+    }
     if unsafe { MoveFileExW(w(temporal).as_ptr(), w(ruta).as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) } == 0 {
         return Err(io::Error::last_os_error());
     }
@@ -288,7 +302,19 @@ pub struct ErrorGuardar {
 
 /// Guarda; si falla, deja la copia en `recuperadas`.
 pub fn guardar_o_recuperar(ruta: &Path, bytes: &[u8], recuperadas: &Path) -> Result<(), ErrorGuardar> {
-    escribir_seguro(ruta, bytes).map_err(|error| ErrorGuardar { error, copia: recuperar(recuperadas, ruta, bytes).ok() })
+    guardar_o_recuperar_en(ruta, bytes, recuperadas, None)
+}
+
+/// Como `guardar_o_recuperar`, pero si ya hay una copia de un fallo anterior (`previa`) se actualiza esa en vez de
+/// crear otra: con el archivo bloqueado, cada guardado automático no deja un archivo más en `recuperadas`.
+pub fn guardar_o_recuperar_en(ruta: &Path, bytes: &[u8], recuperadas: &Path, previa: Option<&Path>) -> Result<(), ErrorGuardar> {
+    escribir_seguro(ruta, bytes).map_err(|error| {
+        let copia = match previa {
+            Some(p) if std::fs::write(p, bytes).is_ok() => Some(p.to_path_buf()),
+            _ => recuperar(recuperadas, ruta, bytes).ok(),
+        };
+        ErrorGuardar { error, copia }
+    })
 }
 
 /// Lo editado y no guardado como TSV (fila como se ve en Tabula, columna, valor antes y después), para no perderlo
@@ -502,6 +528,44 @@ mod pruebas {
         let copia = e.copia.expect("debe quedar la copia");
         assert_eq!(std::fs::read(&copia).unwrap(), b"editado");
         assert_eq!(std::fs::read(&ruta).unwrap(), b"a");
+        #[allow(clippy::permissions_set_readonly_false)]
+        permisos.set_readonly(false);
+        std::fs::set_permissions(&ruta, permisos).unwrap();
+    }
+
+    #[test]
+    fn guardar_conserva_la_fecha_de_creacion() {
+        use std::os::windows::fs::FileTimesExt;
+        let dir = tempfile::tempdir().unwrap();
+        let ruta = dir.path().join("viejo.csv");
+        std::fs::write(&ruta, "a,b\n").unwrap();
+        let antes = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_600_000_000);
+        let f = std::fs::File::options().write(true).open(&ruta).unwrap();
+        f.set_times(std::fs::FileTimes::new().set_created(antes)).unwrap();
+        drop(f);
+        escribir_seguro(&ruta, b"a,b\n1,2\n").unwrap();
+        assert_eq!(std::fs::read(&ruta).unwrap(), b"a,b\n1,2\n");
+        assert_eq!(std::fs::metadata(&ruta).unwrap().created().unwrap(), antes);
+        // Y un archivo que no existía se crea igual.
+        let nuevo = dir.path().join("nuevo.csv");
+        escribir_seguro(&nuevo, b"x").unwrap();
+        assert_eq!(std::fs::read(&nuevo).unwrap(), b"x");
+    }
+
+    #[test]
+    fn varias_fallas_dejan_una_sola_copia() {
+        let dir = tempfile::tempdir().unwrap();
+        let ruta = dir.path().join("bloqueado.csv");
+        std::fs::write(&ruta, "a").unwrap();
+        let mut permisos = std::fs::metadata(&ruta).unwrap().permissions();
+        permisos.set_readonly(true);
+        std::fs::set_permissions(&ruta, permisos.clone()).unwrap();
+        let rec = dir.path().join("recuperadas");
+        let c1 = guardar_o_recuperar_en(&ruta, b"uno", &rec, None).unwrap_err().copia.unwrap();
+        let c2 = guardar_o_recuperar_en(&ruta, b"dos", &rec, Some(&c1)).unwrap_err().copia.unwrap();
+        assert_eq!(c1, c2);
+        assert_eq!(std::fs::read(&c2).unwrap(), b"dos");
+        assert_eq!(std::fs::read_dir(&rec).unwrap().count(), 1);
         #[allow(clippy::permissions_set_readonly_false)]
         permisos.set_readonly(false);
         std::fs::set_permissions(&ruta, permisos).unwrap();

@@ -190,6 +190,7 @@ impl App {
 
     pub fn pintar(&mut self) {
         self.zonas.clear();
+        self.caja_expresion = None;
         let (w, h, e) = (self.w as f32, self.h as f32, self.e);
         let t = self.tema.clone();
         self.lienzo.fill(tiny_skia::Color::from_rgba8(t.panel[0], t.panel[1], t.panel[2], 255));
@@ -222,6 +223,7 @@ impl App {
         if self.doc.as_ref().is_some_and(|d| d.filtro.is_some()) {
             crate::paneles::pintar_filtro(self);
         }
+        self.pintar_sugerencias();
         if let Some(a) = self.aviso.clone() {
             let tam = (12.5 * e).round();
             let mut pi = self.pincel();
@@ -290,6 +292,8 @@ impl App {
         // Ajustes, candado, vistas y búsqueda.
         x -= b;
         pi.boton("ajustes", x, by, b, b, Zona::Ajustes, sobre == Some(Zona::Ajustes), false, t.suave);
+        x -= b + 4.0 * e;
+        pi.boton("carpeta", x, by, b, b, Zona::AbrirArchivo, sobre == Some(Zona::AbrirArchivo), false, t.suave);
         if !nombre.is_empty() && !contador.is_empty() {
             x -= b + 4.0 * e;
             let (ic, c) = if !editable { ("candado", t.tenue) } else if bloqueado { ("candado", t.suave) } else { ("candado-abierto", t.acento) };
@@ -383,6 +387,8 @@ impl App {
         }
         if v.barra_expresion {
             let (texto, error) = self.doc.as_ref().map(|d| (d.expresion.clone(), d.error_expr.clone())).unwrap_or_default();
+            let ejemplo = self.ejemplo_expresion();
+            self.caja_expresion = Some(Rect { x: 38.0 * self.e, y: y + 4.0 * self.e, w: (w - 52.0 * self.e).max(80.0 * self.e), h: alto - 8.0 * self.e });
             let mut pi = self.pincel();
             pi.rect(0.0, y, w, alto, 0.0, t.panel);
             let tam = (16.0 * e).round();
@@ -390,7 +396,7 @@ impl App {
             let cx = 38.0 * e;
             let cw = (w - cx - 14.0 * e).max(80.0 * e);
             let (txt, cur, all) = if foco == Foco::Expresion { (entrada.texto.clone(), Some(entrada.cursor), entrada.todo) } else { (texto.texto.clone(), None, false) };
-            pi.campo(cx, y + 4.0 * e, cw, alto - 8.0 * e, &txt, cur, all, "Filtro: monto > 100000 y ciudad = \"Cali\"   (Intro para aplicar)", Zona::Expresion, parpadeo, error.is_some());
+            pi.campo(cx, y + 4.0 * e, cw, alto - 8.0 * e, &txt, cur, all, &ejemplo, Zona::Expresion, parpadeo, error.is_some());
             if let Some(err) = error {
                 let msg = format!("{}  (posición {})", err.mensaje, err.pos + 1);
                 let tam = (11.5 * e).round();
@@ -501,23 +507,135 @@ impl App {
         y
     }
 
+    /// Texto de ejemplo de la barra de filtro con columnas de este archivo.
+    fn ejemplo_expresion(&mut self) -> String {
+        let Some(d) = self.doc.as_mut() else { return String::new() };
+        let n = d.datos.r().columnas();
+        let nombre = |d: &crate::ventana::Doc, c: usize| {
+            let s = d.datos.r().encabezado(c).to_string();
+            if s.contains([' ', '(', ')', '=', '<', '>', '!', '&', '|', '"']) { format!("\"{s}\"") } else { s }
+        };
+        let num = (0..n).find(|&c| d.tipos.tipo(c).es_numerico());
+        let txt = (0..n).find(|&c| d.tipos.tipo(c) == Tipo::Texto);
+        let mut partes = Vec::new();
+        if let Some(c) = num {
+            partes.push(format!("{} > 100", nombre(d, c)));
+        }
+        if let Some(c) = txt {
+            let v: String = d.datos.f().celda(0, c).chars().take(16).collect();
+            let v = if v.is_empty() { "…".to_string() } else { v };
+            partes.push(format!("{} = \"{v}\"", nombre(d, c)));
+        }
+        if partes.is_empty() {
+            return "Filtro por expresión (Intro para aplicar)".into();
+        }
+        format!("Filtro: {}   (Tab sugiere columnas, Intro aplica)", partes.join(" y "))
+    }
+
+    /// Lista de sugerencias bajo la barra de filtro.
+    fn pintar_sugerencias(&mut self) {
+        let Some(s) = self.sugerencias_expr() else { return };
+        let Some(caja) = self.caja_expresion else { return };
+        let e = self.e;
+        let t = self.tema.clone();
+        let sel = self.sug_sel.min(s.opciones.len() - 1);
+        let sobre = self.sobre;
+        let antes = self.entrada.texto[..s.reemplaza.start].to_string();
+        let mut pi = self.pincel();
+        let tam = (12.5 * e).round();
+        let fila = 28.0 * e;
+        let n = s.opciones.len().min(8);
+        let w = s.opciones.iter().take(8).map(|o| pi.ancho(&o.0, tam, 500, Fam::Sans)).fold(160.0 * e, f32::max) + 60.0 * e;
+        let x_texto = caja.x + 9.0 * e + if antes.is_empty() { 0.0 } else { pi.ancho(&antes, tam, 400, Fam::Sans) };
+        let x = x_texto.min(caja.x + caja.w - w).max(caja.x);
+        let y = caja.y + caja.h + 4.0 * e;
+        let h = n as f32 * fila + 8.0 * e;
+        pincel::sombra(pi.p, x, y, w, h, 9.0 * e, 4.0 * e, 16.0 * e, [0, 0, 0, if t.oscuro { 140 } else { 45 }]);
+        pi.rect(x, y, w, h, 9.0 * e, t.sup2);
+        pi.borde(x, y, w, h, 9.0 * e, e, t.borde);
+        let rec = Recorte::de(x, y, w, h);
+        for (i, (mostrar, _)) in s.opciones.iter().take(8).enumerate() {
+            let fy = y + 4.0 * e + i as f32 * fila;
+            if i == sel {
+                pi.rect(x + 4.0 * e, fy, w - 8.0 * e, fila, 6.0 * e, t.acento_suave);
+            } else if sobre == Some(Zona::Sugerencia(i)) {
+                pi.rect(x + 4.0 * e, fy, w - 8.0 * e, fila, 6.0 * e, t.hover);
+            }
+            let ic = (14.0 * e).round();
+            let es_col = self_es_columna(mostrar);
+            if es_col {
+                pi.icono("columnas", x + 12.0 * e, fy + (fila - ic) / 2.0, ic, if i == sel { t.acento } else { t.tenue });
+            }
+            pi.texto(mostrar, x + 34.0 * e, fy, fila, tam, 500, Fam::Sans, t.texto, w - 80.0 * e, rec);
+            if i == sel {
+                pi.texto_der("Tab", x + w - 12.0 * e, fy, fila, (10.5 * e).round(), 500, Fam::Mono, t.tenue, 0.0, rec);
+            }
+            pi.zona(x, fy, w, fila, Zona::Sugerencia(i));
+        }
+    }
+
     fn pintar_vacio(&mut self, area: Rect) {
         let e = self.e;
         let t = self.tema.clone();
+        let sobre = self.sobre;
+        let recientes = self.recientes_existentes();
         let mut pi = self.pincel();
-        let cx = area.x + area.w / 2.0;
-        let cy = area.y + area.h / 2.0 - 30.0 * e;
-        let tam = (44.0 * e).round();
-        pi.icono("archivo-csv", cx - tam / 2.0, cy - tam - 10.0 * e, tam, t.tenue);
         let rec = Recorte::de(area.x, area.y, area.w, area.h);
+        let cx = area.x + area.w / 2.0;
+        let fila = 40.0 * e;
+        let alto_lista = if recientes.is_empty() { 0.0 } else { 40.0 * e + recientes.len() as f32 * fila };
+        let alto = 190.0 * e + alto_lista;
+        let mut y = (area.y + (area.h - alto) / 2.0).max(area.y + 16.0 * e);
+        let tam = (40.0 * e).round();
+        pi.icono("archivo-csv", cx - tam / 2.0, y, tam, t.tenue);
+        y += tam + 14.0 * e;
         let t1 = "Abre una tabla";
         let w1 = pi.ancho(t1, (17.0 * e).round(), 600, Fam::Sans);
-        pi.texto(t1, cx - w1 / 2.0, cy, 28.0 * e, (17.0 * e).round(), 600, Fam::Sans, t.texto, 0.0, rec);
-        for (i, s) in ["Arrastra un CSV, Excel o Parquet aquí, o presiona Ctrl + O", "En la terminal: tabula archivo.csv"].iter().enumerate() {
-            let tam = (12.5 * e).round();
-            let fam = if i == 1 { Fam::Mono } else { Fam::Sans };
-            let sw = pi.ancho(s, tam, 400, fam);
-            pi.texto(s, cx - sw / 2.0, cy + (34.0 + i as f32 * 24.0) * e, 22.0 * e, tam, 400, fam, t.suave, 0.0, rec);
+        pi.texto(t1, cx - w1 / 2.0, y, 26.0 * e, (17.0 * e).round(), 600, Fam::Sans, t.texto, 0.0, rec);
+        y += 36.0 * e;
+        // Botón para buscar el archivo.
+        let tb = (13.0 * e).round();
+        let etiqueta = "Buscar archivo…";
+        let bw = pi.ancho(etiqueta, tb, 600, Fam::Sans) + 58.0 * e;
+        let bh = 38.0 * e;
+        let bx = (cx - bw / 2.0).round();
+        let s_btn = sobre == Some(Zona::AbrirArchivo);
+        pi.rect(bx, y, bw, bh, 9.0 * e, if s_btn { crate::tema::mezclar(t.acento, [0, 0, 0, 255], 0.88) } else { t.acento });
+        let ti = (17.0 * e).round();
+        pi.icono("carpeta", bx + 16.0 * e, y + (bh - ti) / 2.0, ti, [255, 255, 255, 255]);
+        pi.texto(etiqueta, bx + 16.0 * e + ti + 9.0 * e, y, bh, tb, 600, Fam::Sans, [255, 255, 255, 255], 0.0, rec);
+        pi.zona(bx, y, bw, bh, Zona::AbrirArchivo);
+        y += bh + 16.0 * e;
+        let ayuda = "o arrastra un CSV, Excel o Parquet aquí  ·  Ctrl + O";
+        let tam_a = (12.0 * e).round();
+        let wa = pi.ancho(ayuda, tam_a, 400, Fam::Sans);
+        pi.texto(ayuda, cx - wa / 2.0, y, 20.0 * e, tam_a, 400, Fam::Sans, t.suave, 0.0, rec);
+        y += 22.0 * e;
+        let term = "En la terminal: tabula archivo.csv";
+        let wt = pi.ancho(term, tam_a, 400, Fam::Mono);
+        pi.texto(term, cx - wt / 2.0, y, 20.0 * e, tam_a, 400, Fam::Mono, t.tenue, 0.0, rec);
+        y += 40.0 * e;
+        // Recientes.
+        if !recientes.is_empty() {
+            let lw = (460.0 * e).min(area.w - 40.0 * e);
+            let lx = (cx - lw / 2.0).round();
+            pi.texto("RECIENTES", lx + 4.0 * e, y, 20.0 * e, (11.0 * e).round(), 700, Fam::Sans, t.tenue, 0.0, rec);
+            y += 26.0 * e;
+            for (i, r) in recientes.iter().enumerate() {
+                let s = sobre == Some(Zona::Reciente(i));
+                if s {
+                    pi.rect(lx, y, lw, fila - 4.0 * e, 8.0 * e, t.hover);
+                }
+                let ic = (16.0 * e).round();
+                pi.icono("archivo-csv", lx + 12.0 * e, y + (fila - 4.0 * e - ic) / 2.0, ic, if s { t.acento } else { t.suave });
+                let nombre = r.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+                let carpeta = r.parent().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+                let nx = lx + 38.0 * e;
+                let nw = pi.texto(&nombre, nx, y, fila - 4.0 * e, (13.0 * e).round(), 500, Fam::Sans, t.texto, lw * 0.5, rec);
+                pi.texto(&carpeta, nx + nw + 10.0 * e, y + e, fila - 4.0 * e, (11.5 * e).round(), 400, Fam::Sans, t.tenue, lw - (nx - lx) - nw - 22.0 * e, rec);
+                pi.zona(lx, y, lw, fila - 4.0 * e, Zona::Reciente(i));
+                y += fila;
+            }
         }
     }
 
@@ -1055,6 +1173,11 @@ impl App {
         pi.icono("ir-a", bx + 14.0 * e, by + (bh - tam) / 2.0, tam, t.acento);
         pi.campo(bx + 40.0 * e, by + 9.0 * e, bw - 52.0 * e, bh - 18.0 * e, &entrada.texto, Some(entrada.cursor), entrada.todo, "Ir a fila (o fila, columna)", Zona::Vacio, parpadeo, false);
     }
+}
+
+/// Las opciones que no son operadores ni conectores son columnas (para el icono de la lista).
+fn self_es_columna(s: &str) -> bool {
+    !["=", "!=", ">", ">=", "<", "<=", "contiene", "vacío", "y", "o"].contains(&s)
 }
 
 #[cfg(test)]

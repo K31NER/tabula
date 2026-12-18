@@ -71,7 +71,9 @@ fn main() {
                 "analista" => ajustes::Vista::Analista,
                 _ => ajustes::Vista::Minimal,
             };
-            ventana::capturar(resto[0].clone().into(), vista, resto[2].clone().into());
+            // «-» en lugar de la tabla: la pantalla de inicio.
+            let tabla = (resto[0] != "-").then(|| resto[0].clone().into());
+            ventana::capturar(tabla, vista, resto[2].clone().into());
         }
         primera => ventana::correr(primera.map(std::path::PathBuf::from)),
     }
