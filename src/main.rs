@@ -17,14 +17,21 @@ mod expresion;
 mod filas;
 mod guardar;
 mod lector_parquet;
+mod iconos;
 mod letras;
+mod paneles;
 mod partes;
 mod pincel;
+mod pintar;
 mod ram;
+mod rejilla;
 mod sistema;
 mod tabla;
+mod tema;
 mod texto;
 mod tipos;
+mod trabajo;
+mod ventana;
 
 /// Carpeta de datos de Tabula: `%APPDATA%\Tabula`.
 pub fn carpeta_datos() -> std::path::PathBuf {
@@ -48,6 +55,23 @@ fn main() {
     match args.next() {
         Some(a) if a == "--instalar" => todo!("instalar"),
         Some(a) if a == "--desinstalar" => todo!("desinstalar"),
-        _ => todo!("ventana"),
+        // Oculto: dibuja la ventana a un PNG (capturas del README y pruebas). tabula --captura <tabla> <vista> <salida.png> [claro|oscuro]
+        Some(a) if a == "--captura" => {
+            let resto: Vec<String> = args.map(|x| x.to_string_lossy().into_owned()).collect();
+            if resto.len() < 3 {
+                return;
+            }
+            if let Some(m) = resto.get(3) {
+                // SAFETY: todavía no hay otros hilos.
+                unsafe { std::env::set_var("TABULA_TEMA", m) };
+            }
+            let vista = match resto[1].as_str() {
+                "densa" => ajustes::Vista::Densa,
+                "analista" => ajustes::Vista::Analista,
+                _ => ajustes::Vista::Minimal,
+            };
+            ventana::capturar(resto[0].clone().into(), vista, resto[2].clone().into());
+        }
+        primera => ventana::correr(primera.map(std::path::PathBuf::from)),
     }
 }

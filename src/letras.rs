@@ -86,7 +86,7 @@ impl Letras {
         if let Some(b) = self.etiquetas.get(&clave) {
             return b.clone();
         }
-        if self.etiquetas.len() > 600 {
+        if self.etiquetas.len() > 6000 {
             self.etiquetas.clear();
         }
         let mut b = self.linea(texto, tam, peso, fam);

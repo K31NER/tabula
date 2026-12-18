@@ -4,7 +4,7 @@
 
 use crate::expresion::{normalizar, Expr};
 use crate::tabla::Fuente;
-use crate::tipos::{Tipo, TiposColumna};
+use crate::tipos::TiposColumna;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::HashSet;
