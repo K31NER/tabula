@@ -9,6 +9,7 @@
 mod agregar;
 mod ajustes;
 mod consulta;
+mod calendario;
 mod copiar;
 mod csv_memoria;
 mod dialecto;
