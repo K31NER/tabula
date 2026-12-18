@@ -16,6 +16,7 @@ mod estadisticas;
 mod excel;
 mod expresion;
 mod filas;
+mod formulario;
 mod guardar;
 mod instalar;
 mod lector_parquet;

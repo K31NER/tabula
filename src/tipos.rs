@@ -259,7 +259,7 @@ fn bisiesto(y: i64) -> bool {
     (y % 4 == 0 && y % 100 != 0) || y % 400 == 0
 }
 
-fn dias_del_mes(y: i64, m: i64) -> i64 {
+pub fn dias_del_mes(y: i64, m: i64) -> i64 {
     match m {
         2 if bisiesto(y) => 29,
         2 => 28,
