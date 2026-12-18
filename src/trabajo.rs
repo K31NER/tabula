@@ -17,6 +17,8 @@ pub enum Pedido {
     /// Estadísticas de todas las columnas en una pasada (panel, histogramas del encabezado).
     Perfil { id: u64 },
     Distintos { id: u64, col: usize },
+    /// Tipos recalculados (archivo por partes: al abrir todavía no había filas para detectarlos).
+    Tipos(TiposColumna),
 }
 
 pub enum Resultado {
@@ -43,6 +45,7 @@ impl Trabajo {
         let (tx_hilo, rx) = channel::<Resultado>();
         let actual = Arc::new(Mutex::new(Arc::new(AtomicBool::new(false))));
         let act = actual.clone();
+        let mut tipos = tipos;
         std::thread::spawn(move || {
             let temporal: PathBuf = std::env::temp_dir().join("Tabula");
             let _ = std::fs::create_dir_all(&temporal);
@@ -55,6 +58,10 @@ impl Trabajo {
                     avisar(hwnd);
                 };
                 let r = match p {
+                    Pedido::Tipos(t) => {
+                        tipos = t;
+                        continue;
+                    }
                     Pedido::Consulta { id, consulta } => {
                         let cx = Contexto { tipos: &tipos, limite, temporal: &temporal, cancelar: &cancelar, progreso: &progreso };
                         Resultado::Consulta { id, visibles: consulta::ejecutar(lector.as_mut(), &consulta, &cx) }

@@ -1062,6 +1062,21 @@ impl App {
 
     fn progreso_indice(&mut self, tipo: u32, valor: u64) {
         let Some(d) = self.doc.as_mut() else { return };
+        // Por partes los tipos se detectan cuando ya hay filas indexadas (o al terminar, si son pocas).
+        if let Datos::Partes(p) = &mut d.datos {
+            let sin_tipos = (0..p.columnas()).all(|c| d.tipos.tipo(c) == crate::tipos::Tipo::Vacio);
+            if sin_tipos && (tipo == 1 || p.filas_indexadas() >= 1000) {
+                if tipo == 1 {
+                    p.actualizar();
+                }
+                d.tipos = TiposColumna::calcular(p);
+                d.trabajo.pedir(Pedido::Tipos(d.tipos.clone()));
+                self.medir_columnas();
+                let Some(d) = self.doc.as_mut() else { return };
+                let _ = d;
+            }
+        }
+        let Some(d) = self.doc.as_mut() else { return };
         if tipo == 0 {
             d.indexando = Some(valor as f32 / 1000.0);
         } else {
