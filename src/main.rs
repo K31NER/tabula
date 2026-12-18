@@ -6,6 +6,7 @@
 
 #![allow(dead_code)]
 
+mod agregar;
 mod ajustes;
 mod consulta;
 mod copiar;
