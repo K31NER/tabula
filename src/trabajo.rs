@@ -17,8 +17,9 @@ pub enum Pedido {
     /// Estadísticas de todas las columnas en una pasada (panel, histogramas del encabezado).
     Perfil { id: u64 },
     Distintos { id: u64, col: usize },
-    /// Tipos recalculados (archivo por partes: al abrir todavía no había filas para detectarlos).
-    Tipos(TiposColumna),
+    /// Un lector al día y sus tipos: después de guardar (la tabla cambió) o cuando el índice por partes termina
+    /// (aparecen columnas y se detectan los tipos).
+    Lector(Box<dyn Fuente>, TiposColumna),
 }
 
 pub enum Resultado {
@@ -58,7 +59,8 @@ impl Trabajo {
                     avisar(hwnd);
                 };
                 let r = match p {
-                    Pedido::Tipos(t) => {
+                    Pedido::Lector(l, t) => {
+                        lector = l;
                         tipos = t;
                         continue;
                     }
@@ -114,5 +116,42 @@ impl Trabajo {
 impl Drop for Trabajo {
     fn drop(&mut self) {
         self.cancelar();
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+    use crate::tabla::TablaFija;
+
+    fn tabla(v: &[&str]) -> Box<dyn Fuente> {
+        Box::new(TablaFija::nueva(vec!["ciudad".into()], v.iter().map(|x| vec![x.to_string()]).collect()))
+    }
+
+    fn consulta(t: &Trabajo, id: u64, busca: &str) -> Visibles {
+        t.pedir(Pedido::Consulta { id, consulta: Consulta { busqueda: busca.into(), ..Default::default() } });
+        let fin = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while std::time::Instant::now() < fin {
+            for r in t.recoger() {
+                if let Resultado::Consulta { id: i, visibles: Some(v) } = r {
+                    if i == id {
+                        return v;
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("sin respuesta");
+    }
+
+    #[test]
+    fn usa_el_lector_nuevo_despues_de_guardar() {
+        let mut t0 = tabla(&["Cali", "Bogotá"]);
+        let tipos = TiposColumna::calcular(t0.as_mut());
+        let t = Trabajo::nuevo(0, tabla(&["Cali", "Bogotá"]), tipos.clone(), 1 << 30);
+        assert_eq!(consulta(&t, 1, "medellín"), Visibles::Lista(vec![]));
+        // Se guardó «Bogotá» → «Medellín»: el hilo recibe el lector nuevo.
+        t.pedir(Pedido::Lector(tabla(&["Cali", "Medellín"]), tipos));
+        assert_eq!(consulta(&t, 2, "medellín"), Visibles::Lista(vec![1]));
     }
 }

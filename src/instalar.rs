@@ -19,7 +19,8 @@ fn sistema32(programa: &str) -> PathBuf {
 
 fn oculto(programa: &str, args: &[&str]) -> bool {
     use std::os::windows::process::CommandExt as _;
-    Command::new(sistema32(programa)).args(args).creation_flags(0x0800_0000).status().is_ok_and(|s| s.success())
+    use std::process::Stdio;
+    Command::new(sistema32(programa)).args(args).creation_flags(0x0800_0000).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success())
 }
 
 fn reg(clave: &str, valor: Option<&str>, dato: &str) -> bool {

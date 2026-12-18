@@ -17,11 +17,54 @@ pub struct EstadoComillas {
     /// Campos de la fila actual y el máximo visto (para saber cuántas columnas hay).
     pub campos_fila: u32,
     pub max_campos: u32,
+    /// Estado fino de las comillas (una comilla solo abre al principio del campo).
+    pub q: Comillas,
+}
+
+/// Comillas al estilo de Excel: una comilla abre un campo entre comillas solo si es su primer byte; dentro, `""`
+/// es una comilla literal. Una comilla en medio de un campo sin comillas (`24" monitor`) es un carácter más.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Comillas {
+    pub dentro: bool,
+    inicio_campo: bool,
+    tras_cierre: bool,
+}
+
+impl Default for Comillas {
+    fn default() -> Self {
+        Comillas { dentro: false, inicio_campo: true, tras_cierre: false }
+    }
+}
+
+impl Comillas {
+    /// Avanza un byte. Devuelve `true` si el byte está fuera de comillas (un delimitador o salto ahí cuenta).
+    #[inline]
+    pub fn paso(&mut self, b: u8, q: u8, delim: u8) -> bool {
+        if self.dentro {
+            if b == q {
+                self.dentro = false;
+                self.tras_cierre = true;
+            }
+            return false;
+        }
+        if b == q {
+            if self.inicio_campo || self.tras_cierre {
+                // Abre el campo, o es la segunda de un `""` dentro de uno.
+                self.dentro = true;
+            }
+            self.inicio_campo = false;
+            self.tras_cierre = false;
+            return false;
+        }
+        self.tras_cierre = false;
+        self.inicio_campo = b == delim || b == b'\n' || b == b'\r';
+        true
+    }
 }
 
 impl Default for EstadoComillas {
     fn default() -> Self {
-        EstadoComillas { dentro: false, filas: 0, en_inicio: true, campos_fila: 0, max_campos: 0 }
+        EstadoComillas { dentro: false, filas: 0, en_inicio: true, campos_fila: 0, max_campos: 0, q: Comillas::default() }
     }
 }
 
@@ -44,13 +87,14 @@ pub fn indexar(texto: &[u8], d: &Dialecto, cada: usize, desde: u64, en: &mut Vec
             nuevas += 1;
             estado.campos_fila = 1;
             estado.max_campos = estado.max_campos.max(1);
+            estado.q = Comillas::default();
         }
-        if b == q {
-            estado.dentro = !estado.dentro;
-        } else if b == d.delimitador && !estado.dentro {
+        let fuera = estado.q.paso(b, q, d.delimitador);
+        estado.dentro = estado.q.dentro;
+        if fuera && b == d.delimitador {
             estado.campos_fila += 1;
             estado.max_campos = estado.max_campos.max(estado.campos_fila);
-        } else if (b == b'\n' || b == b'\r') && !estado.dentro {
+        } else if fuera && (b == b'\n' || b == b'\r') {
             estado.en_inicio = true;
         }
     }
@@ -59,11 +103,9 @@ pub fn indexar(texto: &[u8], d: &Dialecto, cada: usize, desde: u64, en: &mut Vec
 
 /// Final de la fila que empieza en `desde`: la posición del salto de línea (fuera de comillas) o el largo.
 pub fn fin_de_fila(texto: &[u8], desde: usize, d: &Dialecto) -> usize {
-    let mut dentro = false;
+    let mut c = Comillas::default();
     for (i, &b) in texto[desde..].iter().enumerate() {
-        if b == d.comillas {
-            dentro = !dentro;
-        } else if (b == b'\n' || b == b'\r') && !dentro {
+        if c.paso(b, d.comillas, d.delimitador) && (b == b'\n' || b == b'\r') {
             return desde + i;
         }
     }
@@ -82,11 +124,9 @@ pub fn siguiente_fila(texto: &[u8], fin: usize) -> usize {
 /// Rangos crudos (con comillas) de los campos de una fila sin su salto de línea.
 pub fn campos(fila: &[u8], d: &Dialecto) -> Vec<Range<usize>> {
     let mut v = Vec::new();
-    let (mut dentro, mut ini) = (false, 0);
+    let (mut c, mut ini) = (Comillas::default(), 0);
     for (i, &b) in fila.iter().enumerate() {
-        if b == d.comillas {
-            dentro = !dentro;
-        } else if b == d.delimitador && !dentro {
+        if c.paso(b, d.comillas, d.delimitador) && b == d.delimitador {
             v.push(ini..i);
             ini = i + 1;
         }
@@ -131,6 +171,12 @@ mod pruebas {
                 campos(f, &d()).into_iter().map(|r| valor(std::str::from_utf8(&f[r]).unwrap(), b'"').into_owned()).collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn comilla_suelta_no_se_traga_el_archivo() {
+        let t = "a,b\n1,24\" monitor\n2,x\n3,\"di\"\"jo\"\n";
+        assert_eq!(filas_de(t), vec![vec!["a", "b"], vec!["1", "24\" monitor"], vec!["2", "x"], vec!["3", "di\"jo"]]);
     }
 
     #[test]

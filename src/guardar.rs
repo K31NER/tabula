@@ -291,6 +291,24 @@ pub fn guardar_o_recuperar(ruta: &Path, bytes: &[u8], recuperadas: &Path) -> Res
     escribir_seguro(ruta, bytes).map_err(|error| ErrorGuardar { error, copia: recuperar(recuperadas, ruta, bytes).ok() })
 }
 
+/// Lo editado y no guardado como TSV (fila como se ve en Tabula, columna, valor antes y después), para no perderlo
+/// cuando no se puede escribir el archivo ni armar una copia entera (archivos por partes).
+pub fn texto_ediciones(ed: &Ediciones, encabezados: &[String]) -> String {
+    let limpiar = |v: &str| v.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n").replace('\r', "\\r");
+    let mut s = String::from("fila\tcolumna\tantes\tdespués\n");
+    for (&(fila, col), (antes, despues)) in &ed.mapa {
+        let nombre = encabezados.get(col).cloned().unwrap_or_else(|| format!("columna_{}", col + 1));
+        s.push_str(&format!("{}\t{}\t{}\t{}\n", fila + 1, limpiar(&nombre), limpiar(antes), limpiar(despues)));
+    }
+    s
+}
+
+/// Escribe `texto_ediciones` en `carpeta` como «nombre (ediciones) <segundos>.tsv».
+pub fn recuperar_ediciones(carpeta: &Path, ruta: &Path, ed: &Ediciones, encabezados: &[String]) -> io::Result<PathBuf> {
+    let base = ruta.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "tabla".into());
+    recuperar(carpeta, &ruta.with_file_name(format!("{base} (ediciones).tsv")), texto_ediciones(ed, encabezados).as_bytes())
+}
+
 /// «nombre (cambio externo).csv» al lado del archivo, sin pisar otro.
 pub fn ruta_conflicto(ruta: &Path) -> PathBuf {
     let carpeta = ruta.parent().unwrap_or(Path::new("."));
@@ -313,6 +331,19 @@ pub fn fecha(ruta: &Path) -> Option<SystemTime> {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn ediciones_aparte_cuando_no_se_puede_guardar() {
+        let mut ed = Ediciones::default();
+        ed.poner(0, 1, "Cali".into(), "Bogotá".into());
+        ed.poner(41, 0, "a\tb".into(), "línea\nnueva".into());
+        let enc = vec!["id".to_string(), "ciudad".to_string()];
+        assert_eq!(texto_ediciones(&ed, &enc), "fila\tcolumna\tantes\tdespués\n1\tciudad\tCali\tBogotá\n42\tid\ta\\tb\tlínea\\nnueva\n");
+        let dir = tempfile::tempdir().unwrap();
+        let copia = recuperar_ediciones(dir.path(), Path::new(r"C:\datos\ventas.csv"), &ed, &enc).unwrap();
+        assert!(copia.file_name().unwrap().to_string_lossy().starts_with("ventas (ediciones)"));
+        assert_eq!(std::fs::read_to_string(copia).unwrap(), texto_ediciones(&ed, &enc));
+    }
     use crate::dialecto::detectar;
     use crate::tabla::Fuente;
 
@@ -441,7 +472,7 @@ mod pruebas {
         ed.poner(5000, 2, "".into(), "nueva".into());
         let en_memoria = bytes_memoria(&mem(t.as_bytes()), &ed);
         let mut p = CsvPartes::abrir(&ruta, detectar(t.as_bytes()), 4096, Box::new(|_| {})).unwrap();
-        p.esperar_indice();
+        p.esperar_indice().unwrap();
         let cambios = cambios_partes(&mut p, &ed).unwrap();
         let destino = dir.path().join("y.csv");
         aplicar_por_partes(&ruta, &destino, &cambios).unwrap();

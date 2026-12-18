@@ -222,6 +222,13 @@ pub struct Doc {
 }
 
 impl Doc {
+    /// Le da al hilo de trabajo un lector al día (columnas y tipos actuales).
+    pub fn refrescar_trabajo(&mut self) {
+        if let Ok(l) = self.datos.r().otro_lector() {
+            self.trabajo.pedir(Pedido::Lector(l, self.tipos.clone()));
+        }
+    }
+
     pub fn total_visibles(&self) -> u64 {
         self.visibles.total(self.datos.filas())
     }
@@ -812,7 +819,15 @@ unsafe extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LP
                 unsafe { PostMessageW(hwnd, WM_CLOSE, 0, 0) };
                 return 0;
             }
-            if let Some(Some(m)) = con_app(|a| a.al_cerrar()) {
+            // Los avisos de lo que pasó al guardar se muestran antes de cerrar (después ya no hay ventana).
+            let avisos = con_app(|a| {
+                let m = a.al_cerrar();
+                let mut v: Vec<String> = a.pendientes.drain(..).filter_map(|o| if let Orden::Aviso(t) = o { Some(t) } else { None }).collect();
+                v.extend(m);
+                v
+            })
+            .unwrap_or_default();
+            for m in avisos {
                 sistema::aviso(hwnd, "Tabula", &m);
             }
             unsafe { DestroyWindow(hwnd) };
@@ -1016,6 +1031,13 @@ impl App {
 
     /// Vuelve a leer el archivo (F5 o cambio externo), conservando la consulta.
     pub fn recargar(&mut self) {
+        // Lo editado se guarda antes de volver a leer; si no se puede, no se recarga (se perdería).
+        if self.doc.as_ref().is_some_and(|d| d.ediciones.pendientes()) {
+            if let Some(m) = self.guardar() {
+                self.pendientes.push(Orden::Aviso(m));
+                return;
+            }
+        }
         let Some(d) = self.doc.as_ref() else { return };
         let (ruta, consulta, hoja, hojas) = (d.ruta.clone(), d.consulta.clone(), d.hoja, d.hojas.clone());
         if es_excel(&ruta) {
@@ -1033,6 +1055,12 @@ impl App {
 
     /// Cambia el delimitador o la codificación y vuelve a leer con eso.
     fn releer_con(&mut self, cambiar: impl FnOnce(&mut Dialecto)) {
+        if self.doc.as_ref().is_some_and(|d| d.ediciones.pendientes()) {
+            if let Some(m) = self.guardar() {
+                self.pendientes.push(Orden::Aviso(m));
+                return;
+            }
+        }
         let Some(d) = self.doc.as_ref() else { return };
         let Some(mut dia) = d.datos.dialecto() else { return };
         cambiar(&mut dia);
@@ -1070,7 +1098,7 @@ impl App {
                     p.actualizar();
                 }
                 d.tipos = TiposColumna::calcular(p);
-                d.trabajo.pedir(Pedido::Tipos(d.tipos.clone()));
+                d.refrescar_trabajo();
                 self.medir_columnas();
                 let Some(d) = self.doc.as_mut() else { return };
                 let _ = d;
@@ -1084,6 +1112,7 @@ impl App {
             if let Datos::Partes(p) = &mut d.datos {
                 p.actualizar();
             }
+            d.refrescar_trabajo();
             if !d.consulta.vacia() {
                 self.ejecutar_consulta();
             }
@@ -1100,22 +1129,63 @@ impl App {
         self.repintar();
     }
 
-    /// Si otro programa cambió el archivo: lo editado se guarda aparte y se vuelve a leer.
+    /// Guarda aparte lo editado y no guardado: una copia entera junto al archivo (`nombre (cambio externo).csv`)
+    /// si está en memoria, o la lista de ediciones en `recuperadas` (por partes, o si la copia no se pudo escribir).
+    /// Devuelve dónde quedó.
+    fn salvar_aparte(&mut self, junto_al_archivo: bool) -> Option<PathBuf> {
+        let d = self.doc.as_mut()?;
+        if !d.ediciones.pendientes() {
+            return None;
+        }
+        let recuperadas = guardar::carpeta_recuperadas();
+        if let Datos::Memoria(m) = &d.datos {
+            let bytes = guardar::bytes_memoria(m, &d.ediciones);
+            if junto_al_archivo {
+                let copia = guardar::ruta_conflicto(&d.ruta);
+                if std::fs::write(&copia, &bytes).is_ok() {
+                    return Some(copia);
+                }
+            }
+            if let Ok(c) = guardar::recuperar(&recuperadas, &d.ruta, &bytes) {
+                return Some(c);
+            }
+        }
+        let enc: Vec<String> = (0..d.datos.r().columnas()).map(|c| d.datos.r().encabezado(c).to_string()).collect();
+        guardar::recuperar_ediciones(&recuperadas, &d.ruta, &d.ediciones, &enc).ok()
+    }
+
+    /// Si otro programa cambió el archivo: lo editado se guarda aparte y se vuelve a leer. Si el archivo ya no
+    /// está (se borró o se movió), lo editado se guarda aparte y la tabla se queda como está.
     fn revisar_cambio_externo(&mut self) {
         let Some(d) = self.doc.as_mut() else { return };
         let ahora = guardar::fecha(&d.ruta);
-        if ahora.is_none() || ahora == d.fecha {
+        if ahora == d.fecha {
             return;
         }
-        if d.ediciones.pendientes() {
-            if let Datos::Memoria(m) = &d.datos {
-                let bytes = guardar::bytes_memoria(m, &d.ediciones);
-                let copia = guardar::ruta_conflicto(&d.ruta);
-                if std::fs::write(&copia, bytes).is_ok() {
-                    let msg = format!("Otro programa cambió el archivo. Tus cambios quedaron en «{}».", copia.file_name().map(|s| s.to_string_lossy()).unwrap_or_default());
-                    self.pendientes.push(Orden::Aviso(msg));
+        let pendientes = d.ediciones.pendientes();
+        if ahora.is_none() {
+            if pendientes {
+                let msg = match self.salvar_aparte(false) {
+                    Some(c) => format!("El archivo ya no está (se movió o se borró). Lo editado quedó en:\n{}", c.display()),
+                    None => "El archivo ya no está y no se pudo guardar lo editado en otro lugar.".to_string(),
+                };
+                if let Some(d) = self.doc.as_mut() {
+                    d.ediciones.guardado();
+                    d.error_guardar = Some("el archivo ya no está".into());
                 }
+                self.pendientes.push(Orden::Aviso(msg));
             }
+            return;
+        }
+        if pendientes {
+            let msg = match self.salvar_aparte(true) {
+                Some(c) => format!("Otro programa cambió el archivo. Tus cambios quedaron en:\n{}", c.display()),
+                None => "Otro programa cambió el archivo y no se pudieron guardar tus cambios en otro lugar.".to_string(),
+            };
+            self.pendientes.push(Orden::Aviso(msg));
+        }
+        if let Some(d) = self.doc.as_mut() {
+            d.ediciones = Ediciones::default();
         }
         self.recargar();
     }
@@ -1128,7 +1198,7 @@ impl App {
         }
         unsafe { KillTimer(self.hwnd, T_GUARDAR) };
         let ruta = d.ruta.clone();
-        // Si otro programa lo cambió mientras se editaba, no se pisa: lo editado va aparte.
+        // Si otro programa lo cambió (o lo movió) mientras se editaba, no se pisa: lo editado va aparte.
         if guardar::fecha(&ruta) != d.fecha {
             self.revisar_cambio_externo();
             return None;
@@ -1139,6 +1209,9 @@ impl App {
                 match guardar::guardar_o_recuperar(&ruta, &bytes, &guardar::carpeta_recuperadas()) {
                     Ok(()) => {
                         *m = CsvMemoria::desde_bytes(bytes, *m.dialecto());
+                        if let Ok(l) = m.otro_lector() {
+                            d.trabajo.pedir(Pedido::Lector(l, d.tipos.clone()));
+                        }
                         Ok(())
                     }
                     Err(e) => Err(e),
@@ -1146,9 +1219,10 @@ impl App {
             }
             Datos::Partes(p) => {
                 unsafe { SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_WAIT)) };
-                p.esperar_indice();
                 let tmp = guardar::ruta_temporal(&ruta);
-                let hecho = guardar::cambios_partes(p, &d.ediciones)
+                let hecho = p
+                    .esperar_indice()
+                    .and_then(|_| guardar::cambios_partes(p, &d.ediciones))
                     .and_then(|c| guardar::aplicar_por_partes(&ruta, &tmp, &c))
                     .and_then(|_| guardar::reemplazar(&tmp, &ruta));
                 match hecho {
@@ -1166,7 +1240,9 @@ impl App {
                     }
                     Err(error) => {
                         let _ = std::fs::remove_file(&tmp);
-                        Err(guardar::ErrorGuardar { error, copia: None })
+                        let enc: Vec<String> = (0..p.columnas()).map(|c| p.encabezado(c).to_string()).collect();
+                        let copia = guardar::recuperar_ediciones(&guardar::carpeta_recuperadas(), &ruta, &d.ediciones, &enc).ok();
+                        Err(guardar::ErrorGuardar { error, copia })
                     }
                 }
             }

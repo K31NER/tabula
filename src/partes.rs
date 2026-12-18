@@ -39,6 +39,8 @@ struct Indice {
     listo: bool,
     tam: u64,
     fecha: Option<SystemTime>,
+    /// El índice no pudo terminar (error de lectura).
+    error: Option<String>,
 }
 
 struct Bloque {
@@ -142,6 +144,9 @@ impl CsvPartes {
         let (ruta, d, indice, cancelar) = (self.ruta.clone(), self.d, self.indice.clone(), self.cancelar.clone());
         std::thread::spawn(move || {
             let r = indexar_archivo(&ruta, &d, &indice, &cancelar, tam, &avisar);
+            if let Err(e) = &r {
+                indice.write().unwrap().error = Some(e.to_string());
+            }
             if r.is_ok() && !cancelar.load(Ordering::Relaxed) {
                 let filas = {
                     let mut i = indice.write().unwrap();
@@ -191,8 +196,17 @@ impl CsvPartes {
     }
 
     /// Para las pruebas y para guardar: espera a que el índice termine.
-    pub fn esperar_indice(&self) {
-        while !self.listo() {
+    pub fn esperar_indice(&self) -> io::Result<()> {
+        loop {
+            {
+                let i = self.indice.read().unwrap();
+                if i.listo {
+                    return Ok(());
+                }
+                if let Some(e) = &i.error {
+                    return Err(io::Error::other(e.clone()));
+                }
+            }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
     }
@@ -207,11 +221,9 @@ impl CsvPartes {
             let ind = self.indice.read().unwrap();
             let inicio = *ind.marcas.get(m)?;
             let objetivo = inicio + self.bloque;
-            match ind.marcas[m + 1..].iter().find(|&&x| x >= objetivo) {
-                Some(&x) => (inicio, x, true),
-                None if ind.listo => (inicio, ind.tam, true),
-                None => (inicio, (inicio + self.bloque).min(ind.tam), false),
-            }
+            let siguiente = ind.marcas[m + 1..].iter().find(|&&x| x >= objetivo).copied();
+            let (fin, exacto) = fin_bloque(inicio, self.bloque, siguiente, ind.listo, ind.tam.max(fecha_y_tam(&self.ruta).0));
+            (inicio, fin, exacto)
         };
         let mut f = File::open(&self.ruta).ok()?;
         f.seek(SeekFrom::Start(inicio)).ok()?;
@@ -398,12 +410,50 @@ impl Drop for CsvPartes {
     }
 }
 
+/// Fin del bloque que empieza en `inicio` (y si termina justo en un inicio de fila). Nunca antes de `inicio`:
+/// si el archivo creció mientras se indexaba, las marcas pueden pasar el tamaño que se anotó al empezar.
+fn fin_bloque(inicio: u64, bloque: u64, siguiente: Option<u64>, listo: bool, tam: u64) -> (u64, bool) {
+    let (fin, exacto) = match siguiente {
+        Some(x) => (x, true),
+        None if listo => (tam, true),
+        None => ((inicio + bloque).min(tam), false),
+    };
+    (fin.max(inicio), exacto)
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn bloque_nunca_termina_antes_de_empezar() {
+        // Marcas más allá del tamaño anotado (el archivo creció): antes `fin - inicio` daba la vuelta.
+        assert_eq!(fin_bloque(1000, 64, None, true, 500), (1000, true));
+        assert_eq!(fin_bloque(1000, 64, None, false, 500).0, 1000);
+        assert_eq!(fin_bloque(1000, 64, None, false, 5000), (1064, false));
+        assert_eq!(fin_bloque(1000, 64, Some(1200), false, 5000), (1200, true));
+    }
     use crate::csv_memoria::CsvMemoria;
     use crate::dialecto::detectar;
     use std::io::Write;
+
+    #[test]
+    fn esperar_no_se_cuelga_si_el_indice_falla() {
+        let f = archivo(&grande());
+        let p = abrir(&f, 1 << 20);
+        p.esperar_indice().unwrap();
+        // Simula un índice que falló a mitad (p. ej. error de lectura en una unidad de red).
+        {
+            let mut i = p.indice.write().unwrap();
+            i.listo = false;
+            i.error = Some("disco desconectado".into());
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(p.esperar_indice().is_err());
+        });
+        assert_eq!(rx.recv_timeout(std::time::Duration::from_secs(3)), Ok(true));
+    }
 
     fn archivo(texto: &str) -> tempfile::NamedTempFile {
         let mut f = tempfile::NamedTempFile::new().unwrap();
@@ -434,7 +484,7 @@ mod pruebas {
         let t = grande();
         let f = archivo(&t);
         let mut p = abrir(&f, 4096);
-        p.esperar_indice();
+        p.esperar_indice().unwrap();
         let mut m = CsvMemoria::desde_bytes(t.clone().into_bytes(), detectar(t.as_bytes()));
         assert_eq!(p.filas(), m.filas());
         assert_eq!(p.columnas(), 4);
@@ -452,7 +502,7 @@ mod pruebas {
         let t = grande();
         let f = archivo(&t);
         let mut p = abrir(&f, 4096);
-        p.esperar_indice();
+        p.esperar_indice().unwrap();
         // Todas las filas con salto entre comillas (cada 97) se leen completas.
         for i in (0..20_000).step_by(97) {
             assert_eq!(p.celda(i, 2), format!("con salto\ny coma, {i}"));
@@ -478,12 +528,12 @@ mod pruebas {
         let t = grande();
         let f = archivo(&t);
         let mut p = abrir(&f, 4096);
-        p.esperar_indice();
+        p.esperar_indice().unwrap();
         assert!(!p.cambio_externo());
         std::fs::write(f.path(), "id,nombre,nota,valor\n1,a,b,2\n").unwrap();
         assert!(p.cambio_externo());
         p.reindexar(Box::new(|_| {}));
-        p.esperar_indice();
+        p.esperar_indice().unwrap();
         assert_eq!(p.filas(), Some(1));
         assert_eq!(p.celda(0, 1), "a");
     }
@@ -493,7 +543,7 @@ mod pruebas {
         let t = grande();
         let f = archivo(&t);
         let mut p = abrir(&f, 4096);
-        p.esperar_indice();
+        p.esperar_indice().unwrap();
         let mut n = 0u64;
         let mut ok = true;
         p.recorrer(&mut |i, v| {
@@ -514,7 +564,7 @@ mod pruebas {
         t.push_str("1,2,3,4\n");
         let f = archivo(&t);
         let mut p = abrir(&f, 4096);
-        p.esperar_indice();
+        p.esperar_indice().unwrap();
         p.actualizar();
         assert_eq!(p.columnas(), 4);
         assert_eq!(p.encabezado(3), "columna_4");
@@ -526,7 +576,7 @@ mod pruebas {
         let t = "a,b\n1,\"x, y\"\n";
         let f = archivo(t);
         let mut p = abrir(&f, 4096);
-        p.esperar_indice();
+        p.esperar_indice().unwrap();
         let r = p.rango_celda_archivo(0, 1).unwrap();
         assert_eq!(&t[r.start as usize..r.end as usize], "\"x, y\"");
     }
@@ -537,7 +587,7 @@ mod pruebas {
         let mut f = tempfile::NamedTempFile::new().unwrap();
         f.write_all(b).unwrap();
         let mut p = CsvPartes::abrir(f.path(), detectar(b), 4096, Box::new(|_| {})).unwrap();
-        p.esperar_indice();
+        p.esperar_indice().unwrap();
         assert_eq!(p.celda(0, 0), "Peña");
         assert_eq!(p.celda(0, 1), "Bogotá");
     }

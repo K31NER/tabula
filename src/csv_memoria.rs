@@ -26,7 +26,7 @@ impl CsvMemoria {
         Ok(Self::desde_bytes(std::fs::read(ruta)?, d))
     }
 
-    pub fn desde_bytes(bytes: Vec<u8>, d: Dialecto) -> Self {
+    pub fn desde_bytes(bytes: Vec<u8>, mut d: Dialecto) -> Self {
         use crate::dialecto::Codificacion;
         let texto: String = match d.codificacion {
             Codificacion::Utf8 | Codificacion::Utf8Bom => {
@@ -34,7 +34,16 @@ impl CsvMemoria {
                 if b.starts_with(b"\xEF\xBB\xBF") {
                     b.drain(..3);
                 }
-                String::from_utf8(b).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned())
+                match String::from_utf8(b) {
+                    Ok(t) => t,
+                    // La muestra parecía UTF-8 pero el archivo entero no lo es: es ANSI. Leerlo «con pérdida» y
+                    // guardarlo después cambiaría cada tilde por «�» en todo el archivo.
+                    Err(e) if d.codificacion == Codificacion::Utf8 => {
+                        d.codificacion = Codificacion::Windows1252;
+                        encoding_rs::WINDOWS_1252.decode_without_bom_handling(e.as_bytes()).0.into_owned()
+                    }
+                    Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+                }
             }
             c => crate::texto::a_utf8(&bytes, c).into_owned(),
         };
@@ -126,6 +135,22 @@ impl Fuente for CsvMemoria {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn ansi_detectado_como_utf8_no_se_corrompe() {
+        // 70 KB de ASCII y después «José» en Windows-1252: la muestra de 64 KB parece UTF-8.
+        let mut bytes = b"a,b\n".to_vec();
+        while bytes.len() < 70_000 {
+            bytes.extend_from_slice(b"x,y\n");
+        }
+        bytes.extend_from_slice(b"Jos\xe9,1\n");
+        let d = crate::dialecto::detectar(&bytes[..65_536]);
+        assert_eq!(d.codificacion, crate::dialecto::Codificacion::Utf8);
+        let m = CsvMemoria::desde_bytes(bytes.clone(), d);
+        assert_eq!(m.dialecto().codificacion, crate::dialecto::Codificacion::Windows1252);
+        assert!(m.texto().contains("José"));
+        assert_eq!(crate::guardar::bytes_memoria(&m, &crate::guardar::Ediciones::default()), bytes);
+    }
     use crate::dialecto::detectar;
 
     fn de(t: &str) -> CsvMemoria {
