@@ -1,144 +1,193 @@
 <p align="center">
-  <img src="assets/icono.png" width="112" alt="Logo de Tabula">
+  <img src="assets/icono.png" width="112" alt="Tabula logo">
 </p>
 
 <h1 align="center">Tabula</h1>
 
-<p align="center">Visor de tablas nativo para Windows: abre un CSV al instante, sin Excel.</p>
+<p align="center">Native table viewer for Windows: open a CSV instantly, without Excel.</p>
 
-Visor de **CSV** para Windows pensado para quien abre tablas solo para mirarlas. Doble clic en un `.csv`, o
-`tabula ventas.csv` en la terminal, y la tabla está en pantalla en una fracción de segundo. Es 100 % nativo, escrito
-en Rust y dibujado sin navegador: una ventana pequeña que gasta unos pocos MB y crece con doble clic en la barra lo
-justo para ver los datos.
+<p align="center"><b>English</b> · <a href="README.es.md">Español</a></p>
 
-![Tabula, vista Minimal](capturas/minimal-oscuro.png)
+<p align="center">
+  <a href="https://github.com/K31NER/tabula/releases/latest"><img src="https://img.shields.io/github/v/release/K31NER/tabula?style=flat&label=release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat" alt="MIT license"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/platform-Windows-0078D4?style=flat" alt="Platform: Windows"></a>
+  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/made%20with-Rust-B7410E?style=flat&logo=rust&logoColor=white" alt="Made with Rust"></a>
+</p>
 
-## Qué hace
+A **CSV** viewer for Windows, made for people who open tables just to look at them. Double-click a `.csv`, or run
+`tabula ventas.csv` in the terminal, and the table is on screen in a fraction of a second. It is 100% native, written in
+Rust and drawn without a browser: a small window that uses a few MB and grows, with a double-click on the title bar, just
+enough to fit the data.
 
-- **Tres vistas**, se cambian al vuelo con **Ctrl + 1 / 2 / 3** o con el selector de la barra:
-  - **Minimal**: para mirar rápido.
-  - **Densa**: para desarrollo, con letra monoespaciada, cuadrícula completa, letra de columna, tipo de dato,
-    barra de celda y filtro por expresión.
-  - **Analista**: histograma y datos en cada encabezado, filtros en chips y panel lateral de estadísticas.
+The interface is in Spanish only for now. This page gives the Spanish names in parentheses where they help.
 
-  Cada vista guarda sus propios ajustes.
-- **Abre lo que sea, rápido**: detecta solo el delimitador (`,` `;` tabulación `|`), la codificación (UTF-8,
-  UTF-16, ANSI) y si hay encabezado. Si se equivoca, se corrige con un clic en la barra de estado.
-- **Archivos enormes**: lo que cabe en tu límite de memoria se carga entero. Lo que no, se lee **por partes**,
-  y la tabla se ve mientras se indexa. El límite viene recomendado según tu RAM (RAM ÷ 80, con un tope de RAM ÷ 12)
-  y lo ajustas en Ajustes. Puedes navegar con **scroll continuo** o con **paginación**.
-- **Ordenar, filtrar y buscar**:
-  - Clic en el encabezado para ordenar (orden natural, los vacíos al final).
-  - Filtro por columna: contiene, rango para números y fechas, o lista de valores con casillas.
-  - Búsqueda en toda la tabla.
-  - Filtro escrito: `monto > 100000 y ciudad = "Cali"`. Mientras escribes, sugiere las columnas del archivo, los
-    operadores y los conectores (Tab o Intro para aceptar).
-- **Estadísticas**: tipo detectado, vacías, únicos, mínimo, máximo, media, mediana, desviación, distribución y
-  valores más frecuentes. La suma y el promedio de la selección aparecen en la barra de estado.
-- **Copiar como**: TSV (se pega directo en Excel), Markdown, JSON o `INSERT` de SQL.
-- **Edición con candado**: todo abre en solo lectura. Con el candado (o **Ctrl + E**) editas celdas y se guarda
-  solo a los 0,7 s, como Folio. Se guarda en un archivo temporal que luego reemplaza al original, así nunca queda a
-  medias. **Solo cambian las celdas que tocaste**: el delimitador, las comillas, la codificación y los saltos de
-  línea quedan como estaban.
-- **Agregar filas** a un CSV o TSV con **Ctrl + N** o el botón **+**: el panel derecho muestra un formulario con un
-  campo por columna según su tipo. Los números se revisan al escribir, las fechas traen la de hoy (y la hora, si
-  la columna la lleva), en el formato de la columna y con calendario de meses y años; los sí/no son un interruptor
-  (Supr los deja vacíos) y los textos con pocos valores los sugieren. Al confirmar, la fila se escribe **al final
-  del archivo** con su mismo formato, sin reescribirlo (en archivos de GB también: solo se lee lo agregado), queda
-  resaltada un momento y se puede deshacer la última agregada.
-- **Bases SQLite** (`.db`, `.sqlite`, `.sqlite3`), solo para ver: cada tabla y vista es una pestaña al pie, con los
-  mismos filtros, orden, búsqueda, estadísticas y «copiar como» que un CSV. Las tablas enormes no se cargan enteras
-  (2 millones de filas abren en 0,2 s).
-- **Excel y Parquet**, solo para ver: se abren desde Tabula (Ctrl + O o arrastrando el archivo). Si un Excel tiene
-  varias hojas, aparecen pestañas.
-- **Ventanas o pestañas**: en Ajustes eliges si otra tabla se abre en una ventana nueva o en una pestaña, como en
-  un navegador. En modo pestañas, el doble clic en un `.csv` o `tabula archivo.csv` la abre en la ventana que ya
-  está abierta.
-- **Pantalla de inicio** con un botón para buscar el archivo y la lista de tablas recientes.
-- Sigue el tema claro u oscuro de Windows y ofrece 8 colores de acento. Si otro programa cambia el archivo, la tabla
-  se actualiza al volver a la ventana.
+![Tabula, Minimal view](capturas/minimal-oscuro.png)
 
-| Densa | Analista |
+| Dense | Analyst |
 |---|---|
-| ![Vista Densa](capturas/densa-claro.png) | ![Vista Analista](capturas/analista-oscuro.png) |
+| ![Dense view](capturas/densa-claro.png) | ![Analyst view](capturas/analista-oscuro.png) |
 
-| Ajustes (Ctrl + ,) | Atajos (F1) |
+## Features
+
+- **Three views**, switched on the fly with **Ctrl + 1 / 2 / 3** or the selector in the title bar:
+  - **Minimal**: for a quick look.
+  - **Dense** (Densa): for development, with a monospaced font, full grid, column letters, data types, a cell bar and a
+    filter you type as an expression.
+  - **Analyst** (Analista): a histogram and key figures in every header, filters as chips and a statistics side panel.
+
+  Each view keeps its own settings.
+- **Opens what you throw at it, fast**: it detects the delimiter (`,` `;` tab `|`), the encoding (UTF-8, UTF-16, ANSI)
+  and whether there is a header row. If it gets one wrong, fix it with a click in the status bar.
+- **Huge files**: whatever fits in your memory limit is loaded whole. Anything larger is read **in chunks**, and the table
+  is visible while it is being indexed. The recommended limit depends on your RAM (RAM ÷ 80, capped at RAM ÷ 12) and you
+  can change it in Settings (Ajustes). Browse with **continuous scroll** or with **pages**.
+- **Sort, filter and search**:
+  - Click a header to sort (natural order, empty cells last).
+  - Filter by column: contains, a range for numbers and dates, or a list of values with checkboxes.
+  - Search the whole table.
+  - Typed filter: `monto > 100000 and ciudad = "Cali"`. It accepts `and`, `or`, `not`, `contains` and `empty`, or their
+    Spanish forms `y`, `o`, `no`, `contiene` and `vacío`. As you type it suggests the file's columns, operators and
+    connectors (Tab or Enter to accept).
+- **Statistics**: detected type, empty cells, unique values, minimum, maximum, mean, median, standard deviation,
+  distribution and most frequent values. The sum and average of the selection appear in the status bar.
+- **Copy as**: TSV (pastes straight into Excel), Markdown, JSON or SQL `INSERT`.
+- **Editing behind a lock**: everything opens read-only. Unlock it with the padlock (or **Ctrl + E**) to edit cells;
+  changes save themselves after 0.7 s. Tabula writes a temporary file that then replaces the original, so the file is
+  never left half-written. **Only the cells you touched change**: the delimiter, quotes, encoding and line endings stay as
+  they were.
+- **Add rows** to a CSV or TSV with **Ctrl + N** or the **+** button: the right panel shows a form with one field per
+  column, according to its type.
+  - Numbers are checked as you type.
+  - Dates start with today's (and the time, if the column has it), in the column's own format, with a month and year
+    calendar.
+  - Yes/no columns are a switch (Delete leaves them empty), and text columns with few distinct values suggest them.
+
+  When you confirm, the row is written **at the end of the file** in the file's own format, without rewriting it. That
+  also holds for files of several GB: only the added part is read. The new row is highlighted for a moment, and you can
+  undo the last one added.
+- **SQLite databases** (`.db`, `.sqlite`, `.sqlite3`), view only: each table and view is a tab at the bottom, with the same
+  filters, sorting, search, statistics and "copy as" as a CSV. Huge tables are not loaded whole (2 million rows open in
+  0.2 s).
+- **Excel and Parquet**, view only: open them from Tabula (Ctrl + O, or drag the file in). If an Excel file has several
+  sheets, they appear as tabs.
+- **Windows or tabs**: choose in Settings whether another table opens in a new window or in a tab, as in a browser. In tab
+  mode, double-clicking a `.csv` or running `tabula file.csv` opens it in the window you already have.
+- **Start screen** with a button to find a file and the list of recent tables.
+- Follows the Windows light or dark theme and offers 8 accent colors. If another program changes the file, the table
+  updates when you come back to the window.
+
+![Adding a row with the form and the calendar](capturas/agregar.png)
+
+| Settings (Ctrl + ,) | Shortcuts (F1) |
 |---|---|
-| ![Ajustes](capturas/ajustes.png) | ![Atajos](capturas/atajos.png) |
+| ![Settings](capturas/ajustes.png) | ![Shortcuts](capturas/atajos.png) |
 
-## Atajos
+## Install
 
-| Atajo | Qué hace |
-|---|---|
-| **Archivo** | |
-| Ctrl + O | Abrir una tabla |
-| Ctrl + W | Cerrar la pestaña (con la última vuelve al inicio) |
-| Ctrl + Tab / Ctrl + Mayús + Tab | Pestaña siguiente / anterior |
-| F5 | Volver a leer el archivo |
-| Ctrl + S | Guardar ahora (en archivos grandes se guarda así, al cerrar el candado o al salir) |
-| **Navegar** | |
-| Flechas | Moverse por las celdas |
-| Re Pág / Av Pág | Una pantalla arriba o abajo |
-| Inicio / Fin | Primera o última columna |
-| Ctrl + Inicio / Fin | Primera o última celda |
-| Ctrl + G | Ir a una fila (o `fila, columna`) |
-| Alt + ← / → | Página anterior o siguiente (en paginación) |
-| **Seleccionar** | |
-| Mayús + flechas, Mayús + clic | Ampliar la selección |
-| Ctrl + A | Seleccionar todo |
-| Ctrl + Espacio / Mayús + Espacio | Toda la columna / toda la fila |
-| Ctrl + C | Copiar (TSV, para pegar en Excel) |
-| Ctrl + Mayús + C, clic derecho | Copiar como Markdown, JSON o SQL |
-| **Datos** | |
-| Clic en el encabezado | Ordenar: ascendente, descendente, sin orden |
-| Ctrl + F | Buscar en la tabla |
-| F3 / Mayús + F3 | Siguiente o anterior coincidencia |
-| Ctrl + Mayús + F | Filtrar la columna actual |
-| Ctrl + Mayús + L | Quitar todos los filtros |
-| Tab / ↑ ↓ (en el filtro escrito) | Aceptar o elegir una sugerencia |
-| Ctrl + I | Panel de estadísticas |
-| **Edición** | |
-| Ctrl + E | Abrir o cerrar el candado |
-| Intro, F2, doble clic | Editar la celda |
-| Supr | Vaciar las celdas seleccionadas |
-| Ctrl + Z / Ctrl + Y | Deshacer / rehacer |
-| Esc | Cancelar la edición |
-| Ctrl + N | Agregar filas (formulario en el panel derecho) |
-| Tab / Intro | Siguiente campo del formulario (Intro en el último confirma) |
-| Ctrl + Intro | Confirmar la fila nueva |
-| **Ventana** | |
-| Doble clic en la barra | Zoom justo (y otra vez, el tamaño de antes) |
-| Ctrl + 1 / 2 / 3 | Vista Minimal, Densa, Analista |
-| Ctrl + rueda, Ctrl + + / − / 0 | Tamaño del texto |
-| Ctrl + , | Ajustes |
-| F1 | Lista de atajos |
-
-## Instalación
+1. Download `Tabula-0.2.0-x64.exe` (or the current version) from the
+   [latest release](https://github.com/K31NER/tabula/releases/latest).
+2. Double-click it. Tabula opens right away, without installing anything: press **Ctrl + O** or drag a table into the
+   window. The program is not signed, so Windows SmartScreen may show a warning; choose **More info → Run anyway** if you
+   trust it. `SHA256SUMS.txt`, in the same release, lets you check the download.
+3. To open `.csv` files with a double-click and use the `tabula` command, install it from PowerShell:
 
 ```powershell
+& "$env:USERPROFILE\Downloads\Tabula-0.2.0-x64.exe" --instalar
+```
+
+Change the path or version if yours are different. `--instalar` does this:
+
+- Copies Tabula to `%LOCALAPPDATA%\Programs\Tabula`. It does not ask for administrator rights.
+- Registers Tabula to open `.csv` and `.tsv`.
+- Adds Tabula to your user `PATH`, so `tabula file.csv` works in any new terminal.
+- Adds a Start menu shortcut.
+- Opens the Windows page where you pick Tabula as the **default app**. Windows does not let a program make itself the
+  default, so choose Tabula for `.csv` there.
+
+After that you can delete the downloaded file. To update, download the new version and run the same command again.
+
+### Uninstall
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Tabula\Tabula.exe" --desinstalar
+```
+
+This removes the file associations, the `PATH` entry and the Start menu shortcut. The program itself stays in
+`%LOCALAPPDATA%\Programs\Tabula`, and your settings in `%APPDATA%\Tabula`; delete both folders if you no longer want them.
+
+### Build from source
+
+You need [Rust](https://rustup.rs) with the MSVC toolchain and the Visual Studio C++ build tools.
+
+```powershell
+git clone https://github.com/K31NER/tabula.git
+cd tabula
 cargo build --release
 .\target\release\tabula.exe --instalar
 ```
 
-El instalador hace esto:
+Run the tests with `cargo test`.
 
-- Copia Tabula a `%LOCALAPPDATA%\Programs\Tabula`. No pide permisos de administrador.
-- Registra Tabula para abrir `.csv` y `.tsv`.
-- Agrega Tabula al `PATH` de tu usuario, para que `tabula archivo.csv` funcione en cualquier terminal nueva.
-- Pone un acceso en el menú Inicio.
-- Abre la página de Windows para elegir Tabula como **app predeterminada**. Windows no deja que un programa se ponga
-  solo como predeterminado, así que ahí eliges Tabula para `.csv`.
-
-`tabula.exe --desinstalar` deshace todo lo anterior.
+## Usage
 
 ```powershell
-tabula ventas.csv          # ruta relativa o absoluta
-tabula                     # abre la última tabla
+tabula ventas.csv          # relative or absolute path
+tabula                     # opens the last table
 ```
 
-Los ajustes se guardan en `%APPDATA%\Tabula\ajustes.json`. Si un guardado falla, una copia de lo editado queda en
+If there is no last table, `tabula` shows the start screen.
+
+Settings are stored in `%APPDATA%\Tabula\ajustes.json`. If a save fails, a copy of your edits is kept in
 `%APPDATA%\Tabula\recuperadas`.
 
-## Licencia
+## Shortcuts
 
-[MIT](LICENSE)
+| Shortcut | What it does |
+|---|---|
+| **File** | |
+| Ctrl + O | Open a table |
+| Ctrl + W | Close the tab (closing the last one returns to the start screen) |
+| Ctrl + Tab / Ctrl + Shift + Tab | Next / previous tab |
+| F5 | Read the file again |
+| Ctrl + S | Save now (large files are saved this way, when you lock the table or when you exit) |
+| **Navigate** | |
+| Arrow keys | Move between cells |
+| Page Up / Page Down | One screen up or down |
+| Home / End | First or last column |
+| Ctrl + Home / End | First or last cell |
+| Ctrl + G | Go to a row (or `row, column`) |
+| Alt + ← / → | Previous or next page (when using pages) |
+| **Select** | |
+| Shift + arrow keys, Shift + click | Extend the selection |
+| Ctrl + A | Select all |
+| Ctrl + Space / Shift + Space | Whole column / whole row |
+| Ctrl + C | Copy (TSV, to paste into Excel) |
+| Ctrl + Shift + C, right-click | Copy as Markdown, JSON or SQL |
+| **Data** | |
+| Click a header | Sort: ascending, descending, unsorted |
+| Ctrl + F | Search the table |
+| F3 / Shift + F3 | Next or previous match |
+| Ctrl + Shift + F | Filter the current column |
+| Ctrl + Shift + L | Clear all filters |
+| Tab / ↑ ↓ (in the typed filter) | Accept or choose a suggestion |
+| Ctrl + I | Statistics panel |
+| **Edit** | |
+| Ctrl + E | Unlock or lock editing |
+| Enter, F2, double-click | Edit the cell |
+| Delete | Clear the selected cells |
+| Ctrl + Z / Ctrl + Y | Undo / redo |
+| Esc | Cancel the edit |
+| Ctrl + N | Add rows (form in the right panel) |
+| Tab / Enter | Next field in the form (Enter on the last one confirms) |
+| Ctrl + Enter | Confirm the new row |
+| **Window** | |
+| Double-click the title bar | Fit the window to the data (again for the previous size) |
+| Ctrl + 1 / 2 / 3 | Minimal, Dense, Analyst view |
+| Ctrl + wheel, Ctrl + + / − / 0 | Text size |
+| Ctrl + , | Settings |
+| F1 | List of shortcuts |
+
+## License
+
+[MIT](LICENSE). The libraries it includes keep their own licenses.

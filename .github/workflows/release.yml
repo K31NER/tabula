@@ -1,0 +1,92 @@
+# Compila Tabula para Windows y publica el .exe portátil.
+#  - Al subir una etiqueta v*: crea la release (o completa la que ya exista).
+#  - A mano (workflow_dispatch): con «tag» compila esa etiqueta y sube el .exe a su release; sin «tag» solo deja
+#    el artefacto en la ejecución.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Etiqueta ya existente que se compila y publica (por ejemplo v0.2.0). Vacío: solo compila."
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TERM_COLOR: always
+      # El runtime de C va dentro del .exe: un portátil no puede exigir VCRUNTIME140.dll en el equipo.
+      RUSTFLAGS: -C target-feature=+crt-static
+      # Vacía si se ejecuta a mano sin etiqueta.
+      TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Leer la versión y comprobar la etiqueta
+        run: |
+          $json = cargo metadata --locked --no-deps --format-version 1
+          if ($LASTEXITCODE -ne 0) { throw "cargo metadata falló" }
+          $version = (($json | ConvertFrom-Json).packages | Where-Object name -eq "tabula").version
+          if (-not $version) { throw "No se encontró la versión de tabula en Cargo.toml" }
+          if ($env:TAG -and $env:TAG -ne "v$version") {
+            throw "La etiqueta $env:TAG no coincide con la versión $version de Cargo.toml"
+          }
+          "EXE=Tabula-$version-x64.exe" >> $env:GITHUB_ENV
+
+      - name: Pruebas
+        run: cargo test --locked
+
+      - name: Compilar
+        run: cargo build --release --locked
+
+      - name: Preparar los archivos
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/tabula.exe "dist/$env:EXE"
+          $hash = (Get-FileHash "dist/$env:EXE" -Algorithm SHA256).Hash.ToLower()
+          [IO.File]::WriteAllText("$PWD/dist/SHA256SUMS.txt", "$hash  $env:EXE`n")
+          Get-Content dist/SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tabula-windows-x64
+          path: dist/
+          if-no-files-found: error
+
+      - name: Publicar en la release
+        if: env.TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $archivos = "dist/$env:EXE", "dist/SHA256SUMS.txt"
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @archivos --clobber
+          } else {
+            gh release create $env:TAG @archivos --verify-tag --generate-notes --title "Tabula $env:TAG"
+          }
+          if ($LASTEXITCODE -ne 0) { throw "No se pudo publicar en la release $env:TAG" }
