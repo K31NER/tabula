@@ -1661,7 +1661,7 @@ impl App {
             d.trabajo.pedir(Pedido::Consulta { id: d.id_consulta, consulta: d.consulta.clone() });
             self.progreso = Some(0.0);
         }
-        d.sel = Seleccion::default();
+        d.sel = d.sel.al_principio(d.datos.r().columnas());
         d.geo.scroll.1 = 0.0;
         self.repintar();
     }

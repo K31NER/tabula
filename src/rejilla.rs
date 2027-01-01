@@ -168,6 +168,12 @@ impl Seleccion {
         (f.end - f.start) * (c.end - c.start) as u64
     }
 
+    /// La primera fila, en la misma columna: al ordenar, filtrar o buscar cambian las filas pero no la columna que
+    /// se está mirando (es la del panel de estadísticas).
+    pub fn al_principio(&self, cols: usize) -> Self {
+        Seleccion::una(0, self.cursor.1.min(cols.saturating_sub(1)))
+    }
+
     /// Mueve el cursor; sin `extender`, el ancla lo sigue.
     pub fn mover(&mut self, df: i64, dc: i64, extender: bool, total: u64, cols: usize) {
         let f = (self.cursor.0 as i64 + df).clamp(0, total.saturating_sub(1) as i64) as u64;
@@ -186,6 +192,17 @@ impl Seleccion {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn al_principio_conserva_la_columna() {
+        assert_eq!(Seleccion::una(40, 3).al_principio(8), Seleccion::una(0, 3));
+        // Una selección de varias columnas queda en la del cursor.
+        let s = Seleccion { ancla: (2, 1), cursor: (9, 4) };
+        assert_eq!(s.al_principio(8), Seleccion::una(0, 4));
+        // Si la tabla ahora tiene menos columnas (se volvió a leer), en la última.
+        assert_eq!(Seleccion::una(5, 7).al_principio(3), Seleccion::una(0, 2));
+        assert_eq!(Seleccion::una(5, 7).al_principio(0), Seleccion::una(0, 0));
+    }
 
     fn g() -> Geometria {
         Geometria {
