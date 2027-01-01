@@ -85,7 +85,7 @@ The interface is in Spanish only for now. This page gives the Spanish names in p
 
 ## Install
 
-1. Download `Tabula-0.2.0-x64.exe` (or the current version) from the
+1. Download `Tabula-0.2.1-x64.exe` (or the current version) from the
    [latest release](https://github.com/K31NER/tabula/releases/latest).
 2. Double-click it. Tabula opens right away, without installing anything: press **Ctrl + O** or drag a table into the
    window. The program is not signed, so Windows SmartScreen may show a warning; choose **More info → Run anyway** if you
@@ -93,7 +93,7 @@ The interface is in Spanish only for now. This page gives the Spanish names in p
 3. To open `.csv` files with a double-click and use the `tabula` command, install it from PowerShell:
 
 ```powershell
-& "$env:USERPROFILE\Downloads\Tabula-0.2.0-x64.exe" --instalar
+& "$env:USERPROFILE\Downloads\Tabula-0.2.1-x64.exe" --instalar
 ```
 
 Change the path or version if yours are different. `--instalar` does this:

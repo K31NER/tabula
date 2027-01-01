@@ -86,7 +86,7 @@ La interfaz está solo en español por ahora.
 
 ## Instalación
 
-1. Descarga `Tabula-0.2.0-x64.exe` (o la versión actual) de la
+1. Descarga `Tabula-0.2.1-x64.exe` (o la versión actual) de la
    [última versión publicada](https://github.com/K31NER/tabula/releases/latest).
 2. Haz doble clic. Tabula se abre directamente, sin instalar nada: pulsa **Ctrl + O** o arrastra una tabla a la ventana.
    El programa no está firmado, así que Windows SmartScreen puede avisar; elige **Más información → Ejecutar de todas
@@ -94,7 +94,7 @@ La interfaz está solo en español por ahora.
 3. Para abrir los `.csv` con doble clic y usar el comando `tabula`, instálalo desde PowerShell:
 
 ```powershell
-& "$env:USERPROFILE\Downloads\Tabula-0.2.0-x64.exe" --instalar
+& "$env:USERPROFILE\Downloads\Tabula-0.2.1-x64.exe" --instalar
 ```
 
 Cambia la ruta o la versión si las tuyas son otras. `--instalar` hace esto:
